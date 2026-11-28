@@ -770,6 +770,50 @@
       }
     }
 
+    // 密闭透明区域补色：消除几何边界亚像素光栅缝造成的 1px 级透底空洞。
+    // 仅处理“被不透明像素完全包围”的透明连通区（如券洞水岸棱线上的单点残缝），
+    // 外部取景/天空直接与帧边缘连通，不会被触碰。
+    // 4-连通 BFS 探测每个透明连通区：触达帧边缘即为取景透明，跳过；
+    // 否则视为密闭空洞，用紧邻边界的不透明像素均值色填充。
+    {
+      const seen = new Float32Array(W * H);
+      const stack = [];
+      for (let y = 0; y < H; y++) {
+        for (let x = 0; x < W; x++) {
+          const p = y * W + x;
+          if (rgba[p * 4 + 3] > 0 || seen[p]) continue;
+          const pts = [];
+          stack.length = 0; stack.push(p); seen[p] = 1;
+          let touchesEdge = false;
+          while (stack.length) {
+            const q = stack.pop();
+            pts.push(q);
+            const qx = q % W, qy = (q / W) | 0;
+            if (qx === 0 || qy === 0 || qx === W - 1 || qy === H - 1) touchesEdge = true;
+            if (qx > 0 && !rgba[(q - 1) * 4 + 3] && !seen[q - 1]) { seen[q - 1] = 1; stack.push(q - 1); }
+            if (qx < W - 1 && !rgba[(q + 1) * 4 + 3] && !seen[q + 1]) { seen[q + 1] = 1; stack.push(q + 1); }
+            if (qy > 0 && !rgba[(q - W) * 4 + 3] && !seen[q - W]) { seen[q - W] = 1; stack.push(q - W); }
+            if (qy < H - 1 && !rgba[(q + W) * 4 + 3] && !seen[q + W]) { seen[q + W] = 1; stack.push(q + W); }
+          }
+          if (touchesEdge) continue;
+          // 密闭空洞：统计边界不透明邻居色
+          let r = 0, g = 0, b = 0, n = 0;
+          for (const q of pts) {
+            const qx = q % W, qy = (q / W) | 0;
+            if (qx > 0 && rgba[(q - 1) * 4 + 3] > 0) { r += rgba[(q - 1) * 4]; g += rgba[(q - 1) * 4 + 1]; b += rgba[(q - 1) * 4 + 2]; n++; }
+            if (qx < W - 1 && rgba[(q + 1) * 4 + 3] > 0) { r += rgba[(q + 1) * 4]; g += rgba[(q + 1) * 4 + 1]; b += rgba[(q + 1) * 4 + 2]; n++; }
+            if (qy > 0 && rgba[(q - W) * 4 + 3] > 0) { r += rgba[(q - W) * 4]; g += rgba[(q - W) * 4 + 1]; b += rgba[(q - W) * 4 + 2]; n++; }
+            if (qy < H - 1 && rgba[(q + W) * 4 + 3] > 0) { r += rgba[(q + W) * 4]; g += rgba[(q + W) * 4 + 1]; b += rgba[(q + W) * 4 + 2]; n++; }
+          }
+          if (n > 0) {
+            const fr = (r / n) | 0, fg = (g / n) | 0, fb = (b / n) | 0;
+            for (const q of pts) { rgba[q * 4] = fr; rgba[q * 4 + 1] = fg; rgba[q * 4 + 2] = fb; }
+            for (const q of pts) rgba[q * 4 + 3] = 255;
+          }
+        }
+      }
+    }
+
     // 地面保持实体（不再做任何淡出），与最初一致：铺装块本身构成有形的地面
 
     mark('post');

@@ -63,6 +63,21 @@
     mb.box(Math.min(x0, x1), Math.max(x0, x1), Math.min(y0, y1), Math.max(y0, y1),
       Math.min(z0, z1), Math.max(z0, z1), mat, tag);
   }
+  /* 纯平面薄板：与实心薄的 pbox 等价的平面构件，但四角不再细分。
+   * 只铺顶面(+y)与四侧缘；贴地的薄板侧缘会被地面压住，悬空板能盖住从侧面透底。
+   * 杜绝大尺寸平板被 box 按 0.22m 步距细分推到百万面级。绕向与 Quad 顶面一致（法线朝上）。 */
+  function pSlab(mb, x0, x1, y0, y1, z0, z1, mat, tag) {
+    const a = [x0, y1, z0], b = [x1, y1, z0], c = [x1, y1, z1], d = [x0, y1, z1];
+    mb.quad(a, b, c, d, mat, tag);
+    const yb = y1 - 0.02;
+    if (y1 > y0 + 0.05) {
+      // 四个侧缘：沿底沿 y0 上抬 0.02，避免与室内地面/河床共面闪烁
+      mb.quad([x0, y0, z0], [x1, y0, z0], [x1, yb, z0], [x0, yb, z0], mat, tag);
+      mb.quad([x1, y0, z0], [x1, y0, z1], [x1, yb, z1], [x1, yb, z0], mat, tag);
+      mb.quad([x1, y0, z1], [x0, y0, z1], [x0, yb, z1], [x1, yb, z1], mat, tag);
+      mb.quad([x0, y0, z1], [x0, y0, z0], [x0, yb, z0], [x0, yb, z1], mat, tag);
+    }
+  }
 
   /* ———— R3 水系 —— 河骨 ——
    * planRiver 从确定性 rng 里挑一条东西向贯通的水渠：
@@ -170,6 +185,11 @@
       pbox(mb, xLo + 0.15, xHi - 0.15, o.wallH * 0.72, o.wallH + 0.18, river.gateLo, river.gateHi, 'brick', '水关·券顶');
       pbox(mb, xLo + 0.15, xHi - 0.15, o.wallH * 0.72, o.wallH * 0.76, river.gateLo - 0.25, river.gateHi + 0.25, 'stoneDark', '水关·券额');
     }
+    /* 券洞水面：城内河道在水关缺口与护城河之间没有水体，(±端) 悬空透底。
+       从河道端节点补到护城河内沿，与城内河面/护城河同标高 -0.6..-0.02，水关下不再镂空 */
+    const Xw = o.w / 2;
+    pSlab(mb, -Xw, river.x0 + 1, -0.6, -0.02, river.gateLo, river.gateHi, 'water', '城内·河面');
+    pSlab(mb, river.x1 - 1, Xw, -0.6, -0.02, river.gateLo, river.gateHi, 'water', '城内·河面');
   }
 
   /* —— R6 水岸缝合：沿河沿道铺柳树/山石/系船桩/石灯，水边放乌篷舟与水埠，让内河有生活感 ——
@@ -255,6 +275,10 @@
 
     if (alongX) mb.taper(cx, cz, len, T, len, topT, 0, H, o.wallMat || 'brick', '城墙');
     else mb.taper(cx, cz, T, len, topT, len, 0, H, o.wallMat || 'brick', '城墙');
+    /* 墙基：城内地面只铺到 ±(墙厚的一半外侧)，墙身正下方其实悬空；
+       补一条比墙底略宽、入地/入水的青石基，脚不再透白底 */
+    if (alongX) mb.box(cx - len / 2, cx + len / 2, -0.5, 0.05, cz - (T + 0.8) / 2, cz + (T + 0.8) / 2, 'stone', '城墙·墙基');
+    else mb.box(cx - (T + 0.8) / 2, cx + (T + 0.8) / 2, -0.5, 0.05, cz - len / 2, cz + len / 2, 'stone', '城墙·墙基');
     if (alongX) mb.box(cx - len / 2, cx + len / 2, H, walkH, cz - topT / 2 - 0.1, cz + topT / 2 + 0.1, 'stoneDark', '城墙·压顶');
     else mb.box(cx - topT / 2 - 0.1, cx + topT / 2 + 0.1, H, walkH, cz - len / 2, cz + len / 2, 'stoneDark', '城墙·压顶');
 
@@ -293,6 +317,9 @@
         const x = a[0] + (b[0] - a[0]) * t, z = a[1] + (b[1] - a[1]) * t;
         const cxm = alongX ? x : x + outSign * (proj / 2);
         const czm = alongX ? z + outSign * (proj / 2) : z;
+        /* 马面凸出墙外、脚下无地，补同款脚基防止从外侧透白底 */
+        if (alongX) mb.boxC(cxm, czm, w + 0.4, proj + topT * 0.4 + 0.4, -0.5, 0.05, 'stone', '马面·基');
+        else mb.boxC(cxm, czm, proj + topT * 0.4 + 0.4, w + 0.4, -0.5, 0.05, 'stone', '马面·基');
         if (alongX) {
           mb.taper(cxm, czm, w, proj + topT * 0.4, w * 0.94, (proj + topT * 0.4) * 0.94, 0, H, 'brick', '马面');
           mb.boxC(cxm, czm, w + 0.1, proj + topT * 0.4 + 0.1, H, walkH, 'stoneDark', '马面压顶');
@@ -332,6 +359,9 @@
   function gateHouse(mb, cx, cz, o, along) {
     const H = o.wallH, T = o.wallT, GW = o.gateW;
     const L = 16, TH = T + 1.6, leftW = (L - GW) / 2;
+    // 门洞地板：城门正下方铺满石板（墙内沿 → 桥头），防止门洞底部悬空透出白底
+    if (along === 'x') mb.box(cx - GW / 2 - 0.06, cx + GW / 2 + 0.06, 0, 0.1, cz - TH / 2, cz + TH / 2, 'stoneBTop', '门洞地板');
+    else mb.box(cx - TH / 2, cx + TH / 2, 0, 0.1, cz - GW / 2 - 0.06, cz + GW / 2 + 0.06, 'stoneBTop', '门洞地板');
     for (const s of [-1, 1]) {
       if (along === 'x') mb.boxC(cx + s * (GW / 2 + leftW / 2), cz, leftW, TH, 0, H, 'brick', '城门墩');
       else mb.boxC(cx, cz + s * (GW / 2 + leftW / 2), TH, leftW, 0, H, 'brick', '城门墩');
@@ -767,6 +797,38 @@
       pbox(mb, -HW + T, HW - T, 0, 0.03, s > 0 ? HD - T - bw : -HD + T, s > 0 ? HD - T : -HD + T + bw, 'brickB', '墙根');
       pbox(mb, s > 0 ? HW - T - bw : -HW + T, s > 0 ? HW - T : -HW + T + bw, 0, 0.03, -HD + T, HD - T, 'brickB', '墙根');
     }
+    /* 沿墙环形补基：城墙墙基(±(T+0.8)/2 之内沿)与城内地面/墙根砖外缘之间还有约
+       ((T+0.8)/2 - T) 的空带，四周一圈没有底面就成透白环；用与墙根同层砖带补上
+       （同标高顶面 0.03 防共面闪烁；东西墙水关券洞段留给券洞水面承接）。 */
+    {
+      const s1 = (T + 0.8) / 2;        // 墙基内沿相对墙心的偏移
+      const s0 = T - 0.05;             // 与墙根砖带外缘略重叠
+      const ringZ = HD - s1 + 0.15;    // 南北向环带上缘（略盖住墙基内沿防接缝）
+      const ewIn = s1 + 0.15;          // 东西向砖带外沿超出墙基内沿的量（镜像对称）
+      const ovIn = 0.45;               // 砖带内沿向城内延伸的量：越过城内地面边界(HW-T/HD-T)消除边界光栅缝
+      // 南北向（沿东西墙面的砖带）：x 贯穿城墙两侧（到墙身 ±HW 内沿），
+      // 必须越过 ±(HW - s0=44.05) 多覆盖 0.5m，压住 (HW-s0..HW-s0+0.5] 与 [-(HW-s0)-0.5..-(HW-s0)) 的缝；
+      // 不得超出墙身 ±HW，避免在护城河上空悬空；
+      // z 内沿向城内推进 ovIn，越过城内地面南/北界 ±(HD-T)=±(HW-T-?)，消除与其边界间 0.05m 无覆盖窄带。
+      for (const s of [-1, 1]) {
+        pSlab(mb, -HW + 0.05, HW - 0.05, 0, 0.03, s > 0 ? HD - s0 - ovIn : -ringZ, s > 0 ? ringZ : -HD + s0 + ovIn, 'brickB', '沿墙砖带');
+      }
+      if (river) {
+        // 东西向（沿南北墙面的砖带）：券洞段留空，由券洞水面承接；
+        // 内沿镜像对称覆盖到 ±(HW - s0)（含 ±44.5 格），外沿到墙基外沿外侧；
+        // x 内沿向城内推进 ovIn，越过城内地面东西界 ±(HW-T) 消除边界光栅缝
+        const zSegs = [[-ringZ, river.gateLo], [river.gateHi, ringZ]];
+        for (const s of [-1, 1]) {
+          for (const zg of zSegs) {
+            pSlab(mb, s > 0 ? HW - s0 - ovIn : -HW - ewIn, s > 0 ? HW + ewIn : -HW + s0 + ovIn, 0, 0.03, zg[0], zg[1], 'brickB', '沿墙砖带');
+          }
+        }
+      } else {
+        for (const s of [-1, 1]) {
+          pSlab(mb, s > 0 ? HW - s0 - ovIn : -HW - ewIn, s > 0 ? HW + ewIn : -HW + s0 + ovIn, 0, 0.03, -ringZ, ringZ, 'brickB', '沿墙砖带');
+        }
+      }
+    }
 
     /* 河道开挖：水面/河床与护城河同标高，防共面闪烁；随后接入跨河主桥与东西水关 */
     if (river) {
@@ -775,16 +837,22 @@
       riverLife(mb, river, r, new GF.RNG(r.seed + 90001));
     }
 
-    /* 护城河：四条水面 + 外驳岸 + 四门桥 */
+    /* 护城河：四条水面 + 外驳岸 + 四门桥
+     * 水面/驳岸均以 quad 大片直接铺设（mat 顶面绕向与 box/cslab 顶面一致，法线朝上），
+     * 避开 box 按 0.22 m 步距细分把百平米级薄板推到百万面级的问题。 */
     if (r.moat) {
       const mw = r.moatW, hw2 = HW + mw, hd2 = HD + mw;
-      pbox(mb, -hw2, hw2, -0.6, -0.02, hd2 - mw, hd2, 'water', '护城河');
-      pbox(mb, -hw2, hw2, -0.6, -0.02, -hd2, -hd2 + mw, 'water', '护城河');
-      pbox(mb, -hw2, -hw2 + mw, -0.6, -0.02, -hd2, hd2, 'water', '护城河');
-      pbox(mb, hw2 - mw, hw2, -0.6, -0.02, -hd2, hd2, 'water', '护城河');
+      // 四段水面：与城墙同轴整带，四角由驳岸交叠盖住
+      mb.quad([-hw2, -0.02, hd2 - mw], [-hw2, -0.02, hd2], [hw2, -0.02, hd2], [hw2, -0.02, hd2 - mw], 'water', '护城河');
+      mb.quad([-hw2, -0.02, -hd2], [-hw2, -0.02, -hd2 + mw], [hw2, -0.02, -hd2 + mw], [hw2, -0.02, -hd2], 'water', '护城河');
+      mb.quad([-hw2, -0.02, -hd2], [-hw2, -0.02, hd2], [-hw2 + mw, -0.02, hd2], [-hw2 + mw, -0.02, -hd2], 'water', '护城河');
+      mb.quad([hw2 - mw, -0.02, -hd2], [hw2 - mw, -0.02, hd2], [hw2, -0.02, hd2], [hw2, -0.02, -hd2], 'water', '护城河');
+      // 四段驳岸：顶面 + 迎水侧立面（水面上半段可见），其余面被郊野地面/城墙根压住
       for (const s of [-1, 1]) {
-        pbox(mb, -hw2 - 0.9, hw2 + 0.9, -0.2, 0.5, s > 0 ? hd2 : -hd2 - 0.9, s > 0 ? hd2 + 0.9 : -hd2, 'stone', '驳岸');
-        pbox(mb, s > 0 ? hw2 : -hw2 - 0.9, s > 0 ? hw2 + 0.9 : -hw2, -0.2, 0.5, -hd2, hd2, 'stone', '驳岸');
+        mb.quad([-hw2 - 0.9, 0.5, s > 0 ? hd2 : -hd2 - 0.9], [-hw2 - 0.9, 0.5, s > 0 ? hd2 + 0.9 : -hd2], [hw2 + 0.9, 0.5, s > 0 ? hd2 + 0.9 : -hd2], [hw2 + 0.9, 0.5, s > 0 ? hd2 : -hd2 - 0.9], 'stone', '驳岸');
+        mb.quad([-hw2 - 0.9, -0.02, s > 0 ? hd2 : -hd2 - 0.9], [-hw2 - 0.9, 0.5, s > 0 ? hd2 : -hd2 - 0.9], [hw2 + 0.9, 0.5, s > 0 ? hd2 : -hd2 - 0.9], [hw2 + 0.9, -0.02, s > 0 ? hd2 : -hd2 - 0.9], 'stone', '驳岸');
+        mb.quad([s > 0 ? hw2 : -hw2 - 0.9, -0.02, -hd2], [s > 0 ? hw2 : -hw2 - 0.9, 0.5, -hd2], [s > 0 ? hw2 + 0.9 : -hw2, 0.5, -hd2], [s > 0 ? hw2 + 0.9 : -hw2, -0.02, -hd2], 'stone', '驳岸');
+        mb.quad([s > 0 ? hw2 : -hw2 - 0.9, -0.02, hd2], [s > 0 ? hw2 + 0.9 : -hw2, -0.02, hd2], [s > 0 ? hw2 + 0.9 : -hw2, 0.5, hd2], [s > 0 ? hw2 : -hw2 - 0.9, 0.5, hd2], 'stone', '驳岸');
       }
       // 四座门桥：石桥或吊桥；有瓮城时从瓮城正门起步
       {
@@ -820,6 +888,24 @@
           make('x', 1); make('x', -1); make('z', 1); make('z', -1);
         }
       }
+    }
+
+    /* 郊野地面：护城河/城墙外围铺一圈草坡，从驳岸外沿向外延伸，压住取景白底。
+     * 环形条带避开水面（与护城河/城内河道互不重叠），标高与城内地面同层防共面闪烁。
+     * 大平面不走 pbox（box 按 0.22 m 步距细分会把超大板推到百万面级），
+     * 直接以 quad 出四条无边距整板，延伸 EXT 即覆盖全部取景/导出路径的安全边距。 */
+    {
+      const mw = r.moat ? r.moatW : 0;
+      const inX = r.moat ? HW + mw + 0.9 : HW + T + 5.5;
+      const inZ = r.moat ? HD + mw + 0.9 : HD + T + 5.5;
+      const GY = 0.02, EXT = 20;
+      const outX = inX + EXT, outZ = inZ + EXT;
+      // 四条带状板（顶面绕向与 box 顶面一致，法线朝上）：
+      // 南北两带横贯 ±outX，东西两带夹在中部 ── 四带合围成「回」字形郊野
+      mb.quad([-outX, GY, inZ], [-outX, GY, outZ], [outX, GY, outZ], [outX, GY, inZ], 'grass', 'ground');
+      mb.quad([-outX, GY, -outZ], [-outX, GY, -inZ], [outX, GY, -inZ], [outX, GY, -outZ], 'grass', 'ground');
+      mb.quad([inX, GY, -inZ], [inX, GY, inZ], [outX, GY, inZ], [outX, GY, -inZ], 'grass', 'ground');
+      mb.quad([-outX, GY, -inZ], [-outX, GY, inZ], [-inX, GY, inZ], [-inX, GY, -inZ], 'grass', 'ground');
     }
 
     /* 城墙（四面，门处断开）
@@ -859,6 +945,7 @@
         const northW = r.northW > 0 ? r.northW / 2 : (r.cityShape === 'trapezoid' ? HW * 0.85 : HW);
         const cx = sx * (sz < 0 ? northW : HW), cz = sz * HD;
         // 角台：从地起砖石墩，接住角楼；角楼不再只靠墙顶一块薄板悬挑。
+        mb.boxC(cx, cz, T + 2.0, T + 2.0, -0.5, 0.05, 'stone', '角台·基');
         mb.boxC(cx, cz, T + 1.2, T + 1.2, 0, 0.9, 'stone', '角台·石脚');
         mb.taper(cx, cz, T + 1.2, T + 1.2, T + 0.6, T + 0.6, 0.9, H - 0.22, 'brick', '角台·砖身');
         mb.boxC(cx, cz, T + 0.7, T + 0.7, H - 0.22, H, 'stoneDark', '角台·压顶');
