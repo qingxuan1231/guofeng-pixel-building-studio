@@ -1,6 +1,6 @@
 'use strict';
   /* ----------------------------- 路径读写 ----------------------------- */
-  // 拉条滚轮增减：悬浮在 range 上滚动鼠标，按 step 精度调值并复用原 input 逻辑
+  // 拉条滚轮增减：悬浮在 range 上滚动鼠标，每滚动 1px 按 step 调一档并复用原 input 逻辑
   function bindRangeWheel(el) {
     if (!el) return;
     let acc = 0;
@@ -11,9 +11,12 @@
       e.preventDefault();
       acc += e.deltaY;
       const step = Number(el.step) || 1;
-      let dv = 0;
-      while (acc >= 60) { acc -= 60; dv += step; }
-      while (acc <= -60) { acc += 60; dv -= step; }
+      // 单次滚轮事件最多调 1 步：普通鼠标滚一格 deltaY≈100px（等效 100 步），
+      // 不截断的话滚动一下就拉满；超出部分直接丢弃，不滚入下一次。
+      const raw = Math.trunc(acc);
+      acc -= raw;
+      const px = Math.max(-1, Math.min(1, raw));
+      const dv = px * step;
       if (!dv) return;
       const min = Number(el.min), max = Number(el.max);
       const v = Math.max(min, Math.min(max, Number(el.value) + dv));

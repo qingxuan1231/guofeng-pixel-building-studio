@@ -45,7 +45,7 @@
     requestAnimationFrame(fitPresetChips);
     window.addEventListener('resize', () => requestAnimationFrame(fitPresetChips));
 
-    markChip('standard');
+    markChip('water');
 
     $('#btnSeed').addEventListener('click', () => {
       state.city.seed = Math.floor(Math.random() * 1e9);

@@ -5,10 +5,10 @@
   const canvas = $('#view');
 
   const state = {
-    city: GF.getCityPreset('standard'),
+    city: GF.getCityPreset('water'),
     mesh: null, frame: null,
     zoom: 1, panX: 0, panY: 0,
-    busy: false, pending: false, preset: 'standard',
+    busy: false, pending: false, preset: 'water',
     pendingRender: false,
     orbitStickPPM: 0
   };
