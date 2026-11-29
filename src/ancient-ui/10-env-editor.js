@@ -234,6 +234,15 @@
     const it = state.selItem != null ? items[state.selItem] : null;
     // 面板常开：没选中时也列出已放物件，滑条置灰，别让人以为功能没做
     panel.classList.add('open');
+    // 折叠状态：仅在没有选中物件时保持折叠条；一旦选中某件就自动展开
+    if (!it && state.compFold) {
+      panel.innerHTML = '<div class="cp-head"><b>组件编辑</b><span class="cp-tip">已收起 · 点右侧按钮展开</span>'
+        + '<button class="cp-btn" id="cpUnfold">展开</button></div>';
+      const unfold = $('#cpUnfold');
+      if (unfold) unfold.addEventListener('click', () => { state.compFold = false; paintCompPanel(); });
+      makeDraggable(panel);
+      return;
+    }
     const head = it
       ? '<div class="cp-head"><b>选中：' + compLabel(it.k) + '</b><span class="cp-tip">虚线框即当前件 · 拖标题可移面板</span>'
         + '<button class="cp-btn" id="cpClose">取消选中</button>'
@@ -264,7 +273,7 @@
       });
     });
     const hide = $('#cpHide');
-    if (hide) hide.addEventListener('click', () => panel.classList.remove('open'));
+    if (hide) hide.addEventListener('click', () => { state.compFold = true; paintCompPanel(); });
     makeDraggable(panel);
     if (!it) return;
     bindCompSlider($('#cpY'), (e) => {

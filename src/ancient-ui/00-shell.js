@@ -21,7 +21,9 @@
     selPart: null,
     barMode: 'env',
     compGroup: '树',
-    grid: true
+    grid: true,
+    // 编辑面板折叠状态：false 展开 / true 收成标题条（点标题可再展开，不彻底消失）
+    compFold: false
   };
 
   // 像素密度：统一默认 8px/m，打开工坊即回落到该默认值，不记忆用户上次的设置。

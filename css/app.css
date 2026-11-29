@@ -296,7 +296,8 @@ canvas#view.dragging { cursor: grabbing; }
   font-weight: 700;
 }
 .comp-panel {
-  position: absolute; left: 50%; bottom: 72px; transform: translateX(-50%);
+  /* 停靠画布左侧空位：不再悬浮在画面中央，收起也不彻底消失（折叠成一条标题） */
+  position: absolute; left: 22px; right: auto; bottom: 72px; transform: none;
   width: 320px; display: none; padding: 8px 10px 10px;
   border: 1px solid var(--accent-2); border-radius: 10px;
   background: rgba(255,253,247,.96);
@@ -343,7 +344,7 @@ body.has-bld-part .bld-panel { bottom: 108px; }
 .bld-panel { max-height: calc(100vh - 210px); overflow-y: auto; }
 .cp-sub { font-size: 10.5px; font-weight: 700; color: #a3927a; letter-spacing: .08em; margin: 7px 0 2px; border-top: 1px dashed #e2d7c1; padding-top: 5px; }
 .comp-panel select { max-width: 128px; font-size: 11px; border: 1px solid var(--line); border-radius: 5px; background: #fffdf7; color: var(--ink); height: 22px; }
-.bld-panel { left: auto; right: 22px; transform: none; }
+.bld-panel { left: 22px; right: auto; transform: none; }
 .bld-panel { bottom: 64px; max-height: calc(100vh - 150px); }
 .bld-panel .cp-row { flex-wrap: wrap; }
 .bld-panel .cp-row select { max-width: 118px; }
