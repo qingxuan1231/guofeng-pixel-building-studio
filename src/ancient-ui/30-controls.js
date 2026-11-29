@@ -1,23 +1,23 @@
 'use strict';
   /* ------------------------------ 控件定义 ------------------------------ */
-  // 拉条滚轮增减：悬浮在 range 上滚动鼠标，每滚动 1px 按 step 调一档并复用原 input 逻辑
+  // 拉条滚轮增减：悬浮在 range 上滚动鼠标，一次滚动手势最多调 1 步并复用原 input 逻辑。
+  // 平滑滚轮/触控板一次手势会连续触发多个 wheel 事件（毫秒级间隔），
+  // 用时间节流把连续事件合并成一次，避免滚一格就加十几步。
   function bindRangeWheel(el) {
     if (!el) return;
-    let acc = 0;
+    let acc = 0, lastT = 0;
     el.addEventListener('wheel', (e) => {
       if (e.ctrlKey || e.metaKey) { // 保留浏览器缩放
         return;
       }
       e.preventDefault();
       acc += e.deltaY;
+      const now = Date.now();
+      if (now - lastT < 150) return; // 150ms 内的连续事件视为同一手势，忽略
+      lastT = now;
       const step = Number(el.step) || 1;
-      // 单次滚轮事件最多调 1 步：普通鼠标滚一格 deltaY≈100px（等效 100 步），
-      // 不截断的话滚动一下就拉满；超出部分直接丢弃，不滚入下一次。
-      const raw = Math.trunc(acc);
-      acc -= raw;
-      const px = Math.max(-1, Math.min(1, raw));
-      const dv = px * step;
-      if (!dv) return;
+      const dv = acc >= 0 ? step : -step;
+      acc = 0;
       const min = Number(el.min), max = Number(el.max);
       const v = Math.max(min, Math.min(max, Number(el.value) + dv));
       el.value = v;
@@ -415,7 +415,9 @@
       if (it.path === 'render.ppm' && state.syncDens) state.syncDens(Number(rg.value));
       onChange(it);
     });
-    if (it.path === 'render.ppm') bindRangeWheel(rg);
+    if (it.path === 'render.ppm') bindRangeWheel(rg, 1);
+    else if (it.path === 'render.persp') bindRangeWheel(rg, 0.01);
+    else bindRangeWheel(rg);
     if (it.path === 'render.pitch') bindPitchSlider(rg);
     if (it.path === 'render.persp') bindPerspSlider(rg);
     registry.push({ el: rg, it, kind: 'range', valEl: val, fmt });

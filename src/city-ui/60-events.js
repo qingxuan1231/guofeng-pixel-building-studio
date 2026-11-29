@@ -91,11 +91,13 @@
       if (rg) { rg.value = state.city.render.ppm; const val = rg.parentElement.querySelector('.val'); if (val) val.textContent = state.city.render.ppm; }
       onChange('render.ppm');
     });
-    bindRangeWheel($('#densRange'));
+    bindRangeWheel($('#densRange'), 1);
     $('#pitchRange').addEventListener('input', (e) => setPitch(Number(e.target.value)));
     bindPitchSlider($('#pitchRange'));
+    bindRangeWheel($('#pitchRange'));
     $('#perspRange').addEventListener('input', (e) => setPersp(Number(e.target.value) / 100));
     bindPerspSlider($('#perspRange'));
+    bindRangeWheel($('#perspRange'), 1);
 
     document.querySelectorAll('[data-view]').forEach((b) => {
       b.addEventListener('click', () => {

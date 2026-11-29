@@ -54,10 +54,12 @@
     if ($('#pitchRange')) {
       $('#pitchRange').addEventListener('input', (e) => setPitch(Number(e.target.value)));
       bindPitchSlider($('#pitchRange'));
+      bindRangeWheel($('#pitchRange'));
     }
     if ($('#perspRange')) {
       $('#perspRange').addEventListener('input', (e) => setPersp(Number(e.target.value) / 100));
       bindPerspSlider($('#perspRange'));
+      bindRangeWheel($('#perspRange'), 1);
     }
 
     $('#btnRandom').addEventListener('click', () => {
