@@ -32,9 +32,11 @@
   function fitExtentForPreview() {
     if (!state.mesh) return null;
     const r = state.recipe.render;
-    const key = [r.pitch, r.persp == null ? 0 : r.persp, ((r.yaw % 360) + 360) % 360, state.mesh.triCount].join('|');
+    // 不把 yaw 放进 key：取景框按 360° 扫掠的保守包围盒锁定（与城池页一致），
+    // 绕 Y 轴旋转时画幅恒定，主体不再随朝向忽大忽小；只有俯角/透视/网格变化才重算。
+    const key = [r.pitch, r.persp == null ? 0 : r.persp, state.mesh.triCount].join('|');
     if (state.fitKey !== key) {
-      state.fitExtent = GF.fitExtents(state.mesh, { pitch: r.pitch, persp: r.persp == null ? 0 : r.persp, yaw: r.yaw });
+      state.fitExtent = GF.fitExtents(state.mesh, { pitch: r.pitch, persp: r.persp == null ? 0 : r.persp, margin: 1.08 });
       state.fitKey = key;
     }
     return state.fitExtent;
@@ -101,6 +103,8 @@
     try {
       state.mesh = GF.build(r, { ppm: r.render.ppm });
       state.moves = state.mesh.moves || [];
+      // 网格重建后占用/边缘可能已变（移动陈设、改尺寸等），取景缓存作废强制重算
+      state.fitExtent = null; state.fitKey = '';
       state.frame = GF.render(state.mesh, previewOpts());
       rememberViewFrame();
       draw();
