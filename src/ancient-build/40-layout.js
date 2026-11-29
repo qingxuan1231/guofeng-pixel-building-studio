@@ -177,11 +177,19 @@
     }
     const ringX = Math.max(0.16, halfG * 0.5 - 0.12);
     const ringYc = leafY0 + gateH * 0.5;
+    // 门扇外缘要顶到门洞边（±halfG）再向外咬 10mm：原式样两边各留 15mm 缝，
+    // 低像素密度下洞边与扇边投影不到同一像素列，中轴视角就是两条竖缝。
+    // 外缘越界 10mm 后，任意密度下两边界都落在同一像素边界上（1px=0.125m 时仍稳）。
+    // 深度方向再整体前移 5cm：原来扇面距墙前脸 0.30m，正好卡在渲染器
+    // “内部转折线”0.35m 深度差阈值边上，8px/m 中轴视角逐像素判定时一触发
+    // 就压出一条 1~2px 暗缝；前移 5cm 后差距收到 0.25m，远低于阈值，暗缝不再出现。
+    // 内缘恰好收在 ±0.03 与中间门缝条严丝合缝，避免两扇共面前脸闪缝。
+    const leafHalf = (halfG + 0.04) / 2;    // 扇心：内缘 ±0.03 贴门缝，外缘 ±(halfG+0.01) 咬进洞边
     for (const sx of [-1, 1]) {
-      mb.boxC(sx * halfG / 2, gz, Math.max(0.4, halfG - 0.03), 0.09, leafY0, leafY1, 'zhu', '门扇');
-      mb.boxC(sx * ringX, gz + 0.06, 0.22, 0.06, ringYc - 0.06, ringYc + 0.06, 'gold', '门环');
+      mb.boxC(sx * leafHalf, gz + 0.05, Math.max(0.4, halfG - 0.02), 0.09, leafY0, leafY1, 'zhu', '门扇');
+      mb.boxC(sx * ringX, gz + 0.11, 0.22, 0.06, ringYc - 0.06, ringYc + 0.06, 'gold', '门环');
     }
-    mb.boxC(0, gz, 0.06, 0.09, leafY0, leafY1, 'woodDark', '门缝');
+    mb.boxC(0, gz + 0.05, 0.06, 0.09, leafY0, leafY1, 'woodDark', '门缝');
     mb.box(-(colX + 0.1), colX + 0.1, lintY0, lintY1, gz - 0.12, gz + 0.12, 'wood', '门楣');
     P.plaque(mb, { dir: 'front', at: gz + 0.16, uc: 0, vc: lintY0 - 0.12, w: Math.max(0.6, Math.min(1.15, gateW - 0.5)), h: 0.38, chars: 2 });
     if (!r.cut.roof) {
