@@ -3,6 +3,9 @@
   // 预览预算：屏幕只看得见这么大，多出来的像素不必算（导出永远不传，全精度）
   // 高 DPI / 高倍缩放不再把像素数乘到失控；像素画最终是 CSS 放大显示，1.25x 足够。
   const PREVIEW_MAX_PIXELS = 2600000;
+  // 完整预览的硬上限：64 档全精度帧可以到几千万像素，CPU 光栅和 putImageData 都会卡，
+  // 这里定一个“仍能看清细节、但不至于内存爆掉”的宽上限；导出永远不受此限。
+  const PREVIEW_HARD_CAP = 24000000;
   function previewBudget(zoom) {
     const w = wrap.clientWidth || 1600;
     const h = wrap.clientHeight || 900;
@@ -24,14 +27,12 @@
     const cap = 1050000;
     if (f.w * f.h <= cap) {
       state.lightFrame = [f.w, f.h];
-      state.lightPPM = state.city.render.ppm;
     } else {
       const px = Math.min(previewBudget(), cap);
       const fw = Math.max(4, Math.floor(Math.sqrt(px * state.viewAspect) / 4) * 4);
       const fh = Math.max(4, Math.floor(px / fw / 4) * 4);
+      // 轻量帧和完整帧同一画幅比例；固定画布只负责“铺满舞台”，像素密度每帧自适应
       state.lightFrame = [fw, fh];
-      // 轻量帧和完整帧同一画幅比例；按面积比换算真实像素密度，状态栏不再把轻量帧谎报成 44px/m
-      state.lightPPM = state.city.render.ppm * Math.min(1, Math.sqrt((fw * fh) / (f.w * f.h)));
     }
   }
 
@@ -60,8 +61,10 @@
     };
     if (preview) {
       o.preview = true;
-      // 拖动/滑杆过程中的轻量帧才降像素；松手后的完整预览严格按用户 ppm 出图，
-      // 不再把 44px/m 偷偷降到 5px/m。画布用 1:1 像素显示，靠平移看大图。
+      // 完整预览也设一个宽松硬上限：64px/m 时整城帧能到几千万像素，
+      // 不加保护 CPU 光栅会卡死。正常档位远够不到这个上限。
+      if (!(extra && extra.light)) o.maxPixels = PREVIEW_HARD_CAP;
+      // 拖动/滑杆过程中的轻量帧才按屏幕像素预算降档
       if (extra && extra.light) o.maxPixels = previewBudget();
     }
     if (extra) Object.assign(o, extra);
@@ -102,6 +105,12 @@
     return GF.clamp(Math.min(vw / w, vh / h) * 0.96, 0.08, 8);
   }
 
+  // 密度档 → 初始视图缩放：8/16 档给 1:1 原生像素，让“1 米=8/16 个像素块”真实可数；
+  // 32/64 档画幅很大，给适配缩放让高清图整体入画。
+  function densityZoom(ppm) {
+    return ppm <= 16 ? 1 : fitZoom();
+  }
+
   function layout() {
     const f = state.frame;
     if (!f) return;
@@ -134,26 +143,35 @@
         outline: false,
         style: 'pixel',
         light: true,
-        // 转向/俯角用固定画幅和固定像素密度：画面比例不随角度跳动，
-        // 也不会因为包围盒一秒一变而出现整块取景被裁掉/拉伸。
+        // 固定画幅，但不锁死像素密度：让内核每帧把当前投影包围盒重新适配进这格画幅，
+        // 主体在画面里的占比保持恒定，转多大角度都不会突然缩放。
+        // （锁死 orbitPPM 时，yaw 变大投影变窄，主体会缩成一小块，松手换完整帧又突然变大）
         orbitFrame: state.lightFrame,
-        orbitPPM: state.lightPPM
+        // 粘滞档位：传给内核上一帧的整数 ppm，旋转方向改变或绕边界小幅抖动时保持档位，
+        // 避免 fit 在整数边界横跳导致 ppm 硬切、像素网格闪动
+        orbitStickPPM: state.orbitStickPPM || 0
       });
     } else {
       o = renderOpts(null, null, true);
     }
     state.frame = GF.render(state.mesh, o);
     if (!orbit) rememberViewFrame();
+    // 粘滞状态只在轨道帧内维护：把本帧取整后的整数 ppm 留给下帧参考；
+    // 渲染完整帧后归零，防止把完整帧的浮点 ppm 当作粘滞档位带回旋转，重新引入亚像素漂移。
+    state.orbitStickPPM = orbit ? ((state.frame.map && state.frame.map.ppm) || 0) : 0;
     const ppmNow = state.city.render.ppm;
     if (!orbit && state.previewPpm != null && state.previewPpm !== ppmNow) {
-      // 用户改密度就是要看这个密度本身，直接切到 1:1 原生像素；初始载入仍按适应全城。
+      // 用户改密度：8/16 档切到 1:1 原生像素，让“1 米=8/16 个像素块”真实可数；
+      // 32/64 档画幅太大，保持适配缩放看全城。
       state.panX = state.panY = 0;
-      state.zoom = 1;
+      state.zoom = densityZoom(ppmNow);
     }
     state.previewPpm = ppmNow;
     draw(false);
     if (!orbit) {
-      $('#stat').textContent = `预览 ${state.frame.w}×${state.frame.h}px · 三角面 ${state.mesh.triCount.toLocaleString()} · ${Math.round(performance.now() - t0)}ms`;
+      const pm = state.frame.map && state.frame.map.ppm ? state.frame.map.ppm : 0;
+      const acc = Math.abs(pm - ppmNow) < 0.5;
+      $('#stat').textContent = `预览 ${state.frame.w}×${state.frame.h}px · ${acc ? `${ppmNow}px/m` : `实际 ${pm.toFixed(1)}px/m（摘要${ppmNow}px/m）`} · 三角面 ${state.mesh.triCount.toLocaleString()} · ${Math.round(performance.now() - t0)}ms`;
     } else {
       const pm = state.frame.map && state.frame.map.ppm ? state.frame.map.ppm : 0;
       $('#stat').textContent = `${tag || '旋转'}预览 ${state.frame.w}×${state.frame.h}px · 实际 ${pm.toFixed(1)}px/m · 松手后按 ${state.city.render.ppm}px/m 出全图`;
@@ -288,11 +306,12 @@
       const t0 = performance.now();
       state.mesh = GF.buildCity(state.city);
       state.frame = GF.render(state.mesh, renderOpts(null, null, true));
+      state.orbitStickPPM = 0; // 新 mesh 包围盒/取景已变，旧粘滞档位无意义
       state.pendingRender = false;
       rememberViewFrame();
       state.previewPpm = state.city.render.ppm;
       draw();
-      if (!keepView) { state.panX = state.panY = 0; state.zoom = fitZoom(); layout(); }
+      if (!keepView) { state.panX = state.panY = 0; state.zoom = densityZoom(state.city.render.ppm); layout(); }
       $('#stat').textContent = `出图 ${state.frame.w}×${state.frame.h}px · 三角面 ${state.mesh.triCount.toLocaleString()} · ${Math.round(performance.now() - t0)}ms`;
       const info = state.mesh.cityInfo || {};
       const gateN = info.gates ? Object.values(info.gates).reduce((a, b) => a + b, 0) : 0;

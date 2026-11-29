@@ -382,14 +382,30 @@
       H = Math.max(4, Math.ceil((by1 - by0) * ppm) + pad * 2);
       ox = -bx0 * ppm + pad; oy = -by0 * ppm + pad;
     }
-    // CPU 轨道帧与 GPU 轨道帧同一套取景锁：画布尺寸、像素密度都不再逐帧适配
+    // CPU 轨道帧与 GPU 轨道帧同一套取景锁：画布固定，像素密度自适应但取整
     if (o.orbit && o.orbitFrame && o.orbitFrame.length === 2) {
       W = Math.max(16, Math.floor(o.orbitFrame[0]));
       H = Math.max(16, Math.floor(o.orbitFrame[1]));
       const bw = Math.max(1, bx1 - bx0), bh = Math.max(1, by1 - by0);
-      ppm = o.orbitPPM > 0 ? o.orbitPPM : Math.max(1, Math.min((W - pad * 2) / bw, (H - pad * 2) / bh));
-      ox = (W - bw * ppm) * 0.5 - bx0 * ppm;
-      oy = (H - bh * ppm) * 0.5 - by0 * ppm;
+      // 自适应密度取整为整数 px/m，居中偏移钉在整数像素：
+      // 像素块严格落在整数网格上，旋转时不会因小数 ppm 造成亚像素相位漂移、图案“流水闪动”。
+      // 粘滞迟滞：fit 在上一档位 ±0.7 内来回抖时保持当前档，只在真正离开后才换挡，
+      // 避免绕组在整数边界横跳导致 ppm 逐帧硬切、像素网格闪动。
+      // 取“最近的整数”而非向下取整，占比波动最小；若放大会超出画布（裁剪）才退一档。
+      if (o.orbitPPM > 0) {
+        ppm = o.orbitPPM;
+      } else {
+        const fit = Math.min((W - pad * 2) / bw, (H - pad * 2) / bh);
+        const stick = o.orbitStickPPM > 0 ? o.orbitStickPPM : 0;
+        if (stick > 0 && fit >= stick - 0.7 && fit <= stick + 0.7) {
+          ppm = stick;
+        } else {
+          ppm = Math.max(1, Math.round(fit));
+        }
+        if (bw * ppm > (W - pad * 2) || bh * ppm > (H - pad * 2)) ppm = Math.max(1, Math.floor(fit));
+      }
+      ox = Math.floor((W - bw * ppm) * 0.5) - bx0 * ppm;
+      oy = Math.floor((H - bh * ppm) * 0.5) - by0 * ppm;
     }
     // 画布铺满视口：外框尺寸固定，但内部仍按用户设的像素密度出图
     if (o.viewport && o.viewport.length === 2) {
@@ -1228,11 +1244,25 @@
         W = Math.max(16, Math.floor(o.orbitFrame[0]));
         H = Math.max(16, Math.floor(o.orbitFrame[1]));
         const bw = Math.max(1, bx1 - bx0), bh = Math.max(1, by1 - by0);
-        // 转动过程中的像素密度取“上一次完整预览”的 ppm 并锁死；只让建筑自身转向，
-        // 不再按当前包围盒重新适配缩放，否则画面会一圈一圈地忽大忽小。
-        ppm = o.orbitPPM > 0 ? o.orbitPPM : Math.max(1, Math.min((W - pad * 2) / bw, (H - pad * 2) / bh));
-        ox = (W - bw * ppm) * 0.5 - bx0 * ppm;
-        oy = (H - bh * ppm) * 0.5 - by0 * ppm;
+        // 自适应密度取整为整数 px/m，居中偏移钉在整数像素：
+        // 像素块严格落在整数网格上，旋转时不会因小数 ppm 造成亚像素相位漂移、图案“流水闪动”。
+        // 粘滞迟滞：fit 在上一档位 ±0.7 内来回抖时保持当前档，只在真正离开后才换挡，
+        // 避免绕组在整数边界横跳导致 ppm 逐帧硬切、像素网格闪动。
+        // 取“最近的整数”而非向下取整，占比波动最小；若放大会超出画布（裁剪）才退一档。
+        if (o.orbitPPM > 0) {
+          ppm = o.orbitPPM;
+        } else {
+          const fit = Math.min((W - pad * 2) / bw, (H - pad * 2) / bh);
+          const stick = o.orbitStickPPM > 0 ? o.orbitStickPPM : 0;
+          if (stick > 0 && fit >= stick - 0.7 && fit <= stick + 0.7) {
+            ppm = stick;
+          } else {
+            ppm = Math.max(1, Math.round(fit));
+          }
+          if (bw * ppm > (W - pad * 2) || bh * ppm > (H - pad * 2)) ppm = Math.max(1, Math.floor(fit));
+        }
+        ox = Math.floor((W - bw * ppm) * 0.5) - bx0 * ppm;
+        oy = Math.floor((H - bh * ppm) * 0.5) - by0 * ppm;
       }
       if (o.viewport && o.viewport.length === 2) {
         const VW = Math.max(16, Math.floor(o.viewport[0]));

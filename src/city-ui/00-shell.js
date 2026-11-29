@@ -9,7 +9,8 @@
     mesh: null, frame: null,
     zoom: 1, panX: 0, panY: 0,
     busy: false, pending: false, preset: 'standard',
-    pendingRender: false
+    pendingRender: false,
+    orbitStickPPM: 0
   };
 
   /* 渲染内核：GPU（WebGL2 硬件光栅） / CPU（软件光栅）。与古建页共用同一个记忆。 */
