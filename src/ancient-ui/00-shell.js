@@ -40,6 +40,48 @@
   const gridCanvas = document.createElement('canvas');
   const gridCtx = gridCanvas.getContext('2d', { willReadFrequently: true });
   const wrap = $('#canvasWrap');
+  // 选中特效的覆盖画布：与屏幕像素 1:1 的高清层。
+  // 装饰若直接画在位图上，低位图（8px/m）被 CSS 放大数倍后文字/圆环只是几个位图像素被拉伸，必然模糊。
+  // selOv 位图按「当前画布显示尺寸 × dpr」铺一层，始终以屏幕原始分辨率绘制，圆环字牌永远清晰锐利。
+  const selOv = $('#selOv');
+  const selRow = selOv.getContext('2d');
+
+  // 位图坐标 → 覆盖层（屏幕）坐标的缩放系数：等于“画布显示宽度 ÷ 位图宽度”
+  function selScale() {
+    const f = state.frame;
+    let disp = 0;
+    if (canvas && canvas.style && canvas.style.width) disp = parseFloat(canvas.style.width) || 0;
+    if (!disp && wrap) {
+      // 首次绘制还没 layout：按 layout() 同款公式估算显示宽度
+      disp = wrap.clientWidth * state.zoom / 2;
+    }
+    return (disp && f && f.w) ? disp / f.w : 1;
+  }
+  // 覆盖层尺寸跟随画布显示尺寸，内部分辨率乘 dpr，保证高分屏上也清晰
+  function fitSelOv() {
+    // 首次绘制还没 layout 时，按 layout() 同款公式估算显示尺寸
+    let cw = canvas && canvas.style && canvas.style.width ? parseFloat(canvas.style.width) : 0;
+    let ch = canvas && canvas.style && canvas.style.height ? parseFloat(canvas.style.height) : 0;
+    if (!cw || !ch) {
+      cw = (wrap.clientWidth || 1200) * state.zoom / 2;
+      ch = (wrap.clientHeight || 800) * state.zoom / 2;
+    }
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const W = Math.max(4, Math.round(cw * dpr));
+    const H = Math.max(4, Math.round(ch * dpr));
+    if (selOv.width !== W) selOv.width = W;
+    if (selOv.height !== H) selOv.height = H;
+    selOv.style.width = cw + 'px';
+    selOv.style.height = ch + 'px';
+    // 与主画布同一套位移，两层严丝合缝地叠在一起
+    selOv.style.transform = (canvas && canvas.style && canvas.style.transform) || '';
+    selRow.setTransform(dpr, 0, 0, dpr, 0, 0);
+    selRow.clearRect(0, 0, cw, ch);
+  }
+  // 尺寸换算兼容旧调用，内部已改为覆盖层坐标系
+  function selPx(px) {
+    return Number(px) || 0;
+  }
 
   /* 渲染内核：GPU（WebGL2 硬件光栅） / CPU（软件光栅）。选择记在 localStorage，两页共用。 */
   state.gpu = (function () {

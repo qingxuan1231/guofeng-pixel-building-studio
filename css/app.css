@@ -205,6 +205,12 @@ canvas#view {
   cursor: grab;
   transform-origin: center center;
 }
+/* 选中特效覆盖层：与屏幕像素 1:1，不随位图密度缩放，圆环/名字始终清晰锐利 */
+canvas#selOv {
+  position: absolute; left: 50%; top: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none; z-index: 5;
+}
 canvas#view.dragging { cursor: grabbing; }
 .mini.on { background: #2b2722 !important; color: #f1e6ce !important; border-color: #2b2722 !important; }
 

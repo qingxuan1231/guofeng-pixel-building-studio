@@ -156,70 +156,75 @@
     if (!it) return;
     const q = projWorld(it.x, it.z);
     const yy = q.fy - ((it.y || 0) + 0.95) * f.map.ppm;
-    const rad = Math.max(18, 0.95 * f.map.ppm);
-    ctx.save();
+    const s = selScale();
+    // 位图像素锚点 → 覆盖层屏幕坐标
+    const X = (v) => v * s, Y = (v) => v * s;
+    const g = selRow;
+    // 装饰尺寸直接按屏幕像素给定，覆盖层 1:1 不缩放，圆环/名字永远清晰
+    const rad = 38;
+    g.save();
     // 外圈：白色描边垫底，金色虚线压在上面，深浅背景都看得见
-    ctx.lineWidth = 4.5;
-    ctx.strokeStyle = 'rgba(255,253,243,.92)';
-    ctx.beginPath();
-    ctx.arc(q.fx, yy, rad + 2.5, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.lineWidth = 2.6;
-    ctx.strokeStyle = '#c9962e';
-    ctx.setLineDash([9, 6]);
-    ctx.beginPath();
-    ctx.arc(q.fx, yy, rad + 2.5, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.setLineDash([]);
+    g.lineWidth = 3.5;
+    g.strokeStyle = 'rgba(255,253,243,.92)';
+    g.beginPath();
+    g.arc(X(q.fx), Y(yy), rad + 3, 0, Math.PI * 2);
+    g.stroke();
+    g.lineWidth = 2.5;
+    g.strokeStyle = '#c9962e';
+    g.setLineDash([11, 7]);
+    g.beginPath();
+    g.arc(X(q.fx), Y(yy), rad + 3, 0, Math.PI * 2);
+    g.stroke();
+    g.setLineDash([]);
     // 四角对焦框：对准物件，比单圈更明确
     const cs = rad * 0.86;
-    ctx.strokeStyle = '#c9962e';
-    ctx.lineWidth = 2.2;
+    g.strokeStyle = '#c9962e';
+    g.lineWidth = 2;
     for (const sx of [-1, 1]) {
       for (const sy of [-1, 1]) {
-        const cx0 = q.fx + sx * cs, cy0 = yy + sy * cs;
-        ctx.beginPath();
-        ctx.moveTo(cx0, cy0 - sy * cs * 0.34);
-        ctx.lineTo(cx0, cy0);
-        ctx.lineTo(cx0 - sx * cs * 0.34, cy0);
-        ctx.stroke();
+        const cx0 = X(q.fx) + sx * cs, cy0 = Y(yy) + sy * cs;
+        g.beginPath();
+        g.moveTo(cx0, cy0 - sy * cs * 0.34);
+        g.lineTo(cx0, cy0);
+        g.lineTo(cx0 - sx * cs * 0.34, cy0);
+        g.stroke();
       }
     }
     // 名称牌：白底 + 金边 + 金字，压在选中件正上方
     const label = compLabel(it.k);
-    ctx.font = '600 14px ui-sans-serif, system-ui, sans-serif';
-    const tw = ctx.measureText(label).width;
-    const bw = tw + 26, bh = 24;
-    const bx = q.fx - bw / 2, by = yy - rad - 34;
-    ctx.fillStyle = '#fffdf3';
-    ctx.strokeStyle = '#c9962e';
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    if (ctx.roundRect) { ctx.roundRect(bx, by, bw, bh, 7); } else { ctx.rect(bx, by, bw, bh); }
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#8a5a18';
-    ctx.fillText(label, bx + 13, by + 17);
+    g.font = '600 16px ui-sans-serif, system-ui, sans-serif';
+    const tw = g.measureText(label).width;
+    const bw = tw + 30, bh = 27;
+    const bx = X(q.fx) - bw / 2, by = Y(yy) - rad - 38;
+    g.fillStyle = '#fffdf3';
+    g.strokeStyle = '#c9962e';
+    g.lineWidth = 1.8;
+    g.beginPath();
+    if (g.roundRect) { g.roundRect(bx, by, bw, bh, 8); } else { g.rect(bx, by, bw, bh); }
+    g.fill();
+    g.stroke();
+    g.fillStyle = '#8a5a18';
+    g.fillText(label, bx + 15, by + 19);
     // 指示小三角：从牌子指向物件
-    ctx.fillStyle = '#c9962e';
-    ctx.beginPath();
-    ctx.moveTo(q.fx - 5, by + bh);
-    ctx.lineTo(q.fx + 5, by + bh);
-    ctx.lineTo(q.fx, by + bh + 7);
-    ctx.closePath();
-    ctx.fill();
+    g.fillStyle = '#c9962e';
+    g.beginPath();
+    g.moveTo(X(q.fx) - 6, by + bh);
+    g.lineTo(X(q.fx) + 6, by + bh);
+    g.lineTo(X(q.fx), by + bh + 8);
+    g.closePath();
+    g.fill();
     // 落点：地面上的十字 + 半透明影圈，说明它踩在哪
-    ctx.fillStyle = 'rgba(201,150,46,.18)';
-    ctx.beginPath();
-    ctx.ellipse(q.fx, q.fy, rad * 0.62, rad * 0.26, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(201,150,46,.95)';
-    ctx.lineWidth = 1.8;
-    ctx.beginPath();
-    ctx.moveTo(q.fx - 6, q.fy); ctx.lineTo(q.fx + 6, q.fy);
-    ctx.moveTo(q.fx, q.fy - 6); ctx.lineTo(q.fx, q.fy + 6);
-    ctx.stroke();
-    ctx.restore();
+    g.fillStyle = 'rgba(201,150,46,.18)';
+    g.beginPath();
+    g.ellipse(X(q.fx), Y(q.fy), rad * 0.62, rad * 0.26, 0, 0, Math.PI * 2);
+    g.fill();
+    g.strokeStyle = 'rgba(201,150,46,.95)';
+    g.lineWidth = 1.8;
+    g.beginPath();
+    g.moveTo(X(q.fx) - 8, Y(q.fy)); g.lineTo(X(q.fx) + 8, Y(q.fy));
+    g.moveTo(X(q.fx), Y(q.fy) - 8); g.lineTo(X(q.fx), Y(q.fy) + 8);
+    g.stroke();
+    g.restore();
   }
 
   function paintCompPanel() {

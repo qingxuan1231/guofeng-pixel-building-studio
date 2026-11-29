@@ -226,42 +226,46 @@
     for (const zz of [b.z0, b.z1]) for (const yy of [b.y0, b.y1]) for (const xx of [b.x0, b.x1]) c.push(px(xx, yy, zz));
     // 索引：0..7 = (z0,y0,x0)(z0,y0,x1)(z0,y1,x0)(z0,y1,x1)(z1,y0,x0)(z1,y0,x1)(z1,y1,x0)(z1,y1,x1)
     const edges = [[0, 1], [0, 2], [1, 3], [2, 3], [4, 5], [4, 6], [5, 7], [6, 7], [0, 4], [1, 5], [2, 6], [3, 7]];
-    ctx.save();
-    ctx.strokeStyle = 'rgba(201,150,46,.95)';
-    ctx.lineWidth = 2;
-    ctx.setLineDash([6, 4]);
+    const s = selScale();
+    // 位图像素锚点 → 覆盖层屏幕坐标；装饰尺寸直接按屏幕像素给定，覆盖层 1:1 不缩放
+    const X = (v) => v * s, Y = (v) => v * s;
+    const g = selRow;
+    g.save();
+    g.strokeStyle = 'rgba(201,150,46,.95)';
+    g.lineWidth = 2.5;
+    g.setLineDash([8, 5]);
     edges.forEach((e) => {
       const a = c[e[0]], bb = c[e[1]];
-      ctx.beginPath();
-      ctx.moveTo(a.x, a.y);
-      ctx.lineTo(bb.x, bb.y);
-      ctx.stroke();
+      g.beginPath();
+      g.moveTo(X(a.x), Y(a.y));
+      g.lineTo(X(bb.x), Y(bb.y));
+      g.stroke();
     });
-    ctx.setLineDash([]);
+    g.setLineDash([]);
     const top = c[2];
     const label = (bldParts().filter((p) => p.k === state.selPart.k)[0] || {}).t || '';
-    ctx.font = '600 13px ui-sans-serif, system-ui, sans-serif';
-    const tw = ctx.measureText(label).width;
-    const bw = tw + 16, bh = 22;
-    const bx = top.x - bw / 2, by = top.y - 12 - bh;
-    ctx.strokeStyle = 'rgba(201,150,46,.95)';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.rect(bx, by, bw, bh);
-    ctx.fillStyle = '#fffdf3';
-    ctx.fill();
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(top.x - 5, by + bh);
-    ctx.lineTo(top.x + 5, by + bh);
-    ctx.lineTo(top.x, by + bh + 7);
-    ctx.closePath();
-    ctx.fillStyle = '#fffdf3';
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#7a4f12';
-    ctx.fillText(label, bx + 8, by + 15);
-    ctx.restore();
+    g.font = '600 15px ui-sans-serif, system-ui, sans-serif';
+    const tw = g.measureText(label).width;
+    const bw = tw + 20, bh = 25;
+    const bx = X(top.x) - bw / 2, by = Y(top.y) - 14 - bh;
+    g.strokeStyle = 'rgba(201,150,46,.95)';
+    g.lineWidth = 1.8;
+    g.beginPath();
+    g.rect(bx, by, bw, bh);
+    g.fillStyle = '#fffdf3';
+    g.fill();
+    g.stroke();
+    g.beginPath();
+    g.moveTo(X(top.x) - 6, by + bh);
+    g.lineTo(X(top.x) + 6, by + bh);
+    g.lineTo(X(top.x), by + bh + 8);
+    g.closePath();
+    g.fillStyle = '#fffdf3';
+    g.fill();
+    g.stroke();
+    g.fillStyle = '#7a4f12';
+    g.fillText(label, bx + 10, by + 18);
+    g.restore();
   }
   // 面板拖动：抓住头部就能把它挪到画面任意处
   function makeDraggable(panel) {

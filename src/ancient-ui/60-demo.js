@@ -93,6 +93,8 @@
     } else {
       ctx.putImageData(new ImageData(new Uint8ClampedArray(f.rgba), f.w, f.h), 0, 0);
     }
+    // 选中特效画在与屏幕像素 1:1 的覆盖层上，先同步尺寸并清空上一帧
+    fitSelOv();
     paintSelection();
     paintPartSelection();
     state.bbox = contentBBox(f);
