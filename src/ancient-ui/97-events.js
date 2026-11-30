@@ -193,8 +193,6 @@
     });
 
     window.addEventListener('resize', layout);
-    // 调试入口：便于命令行 / 浏览器脚本核对取景、拖动与配方状态
-    window.__gf = { state: () => state, proj: (x, z) => projWorld(x, z), pick: (x, y) => pickMove(x, y) };
     document.addEventListener('fullscreenchange', () => setTimeout(layout, 60));
   }
 
