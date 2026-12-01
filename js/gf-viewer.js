@@ -39,6 +39,39 @@
   };
 
   /* ---------- 转换器：GF.Mesh → BufferGeometry（顶点色烘明暗） ---------- */
+  // 与 gf-render.js 的 GPU 路径同一套纹理映射：mason 砌缝 / plaster 抹灰 / wood 木纹 /
+  // water 水波 / paving 铺砖。实时视图走同一套公式，1280px 下才和出图版一个观感。
+  const MAT_PAT = {
+    brick: 'mason', brickB: 'mason', stone: 'mason', stoneB: 'mason',
+    stoneDark: 'mason', slab: 'mason', marble: 'mason', marbleB: 'mason',
+    slabTop: 'paving', stoneBTop: 'paving',
+    plaster: 'plaster',
+    wood: 'wood', woodDark: 'wood', timber: 'wood', zhu: 'wood',
+    water: 'water', waterB: 'water'
+  };
+  const PAT_NUM = { mason: 1, plaster: 2, wood: 3, water: 4, paving: 5 };
+
+  // 共面优先级：同高度贴在一起的两层（地面/铺装、墙身/砖带）沿法线错开几毫米，
+  // 谁在上由这张表定，深度缓冲就不用逐像素打架了（这是“闪烁点/乱纹”的根）
+  // 优先级沿用「谁该在谁上面」的常识：铺装 > 砌体 > 夯土/草地 > 水 > 其他。
+  // 错位量 priority*5mm，最大 1.5cm，城池尺度下看不出来，但足够压住深度抖动了。
+  const LAYER_MAT = {
+    slabTop: 3, stoneBTop: 3,
+    slab: 2, stone: 2, stoneB: 2, stoneDark: 2, marble: 2, marbleB: 2,
+    brick: 2, brickB: 2, plaster: 2,
+    soil: 1, grass: 1, water: 0.8, waterB: 0.8,
+    dark: 2.5
+  };
+  const LAYER_TAG = { 城内地面: 1, ground: 0.6, 街道: 3, 御道: 3, 门洞地板: 3 };
+
+  // 材质序号：调色板里每种材质一个稳定序号，用于共面分层的次级排序
+  const MAT_ORD = {};
+  (function () {
+    const pal = GF.palette('qingya');
+    let i = 0;
+    for (const k in pal.mats) MAT_ORD[k] = ++i;
+  })();
+
   const RAMP_CACHE = new Map();
   function rampsFor(key) {
     if (RAMP_CACHE.has(key)) return RAMP_CACHE.get(key);
@@ -61,28 +94,63 @@
     const POS = new Float32Array(mesh.pos);
     const NRM = new Float32Array(tri * 9);
     const COL = new Float32Array(tri * 9);
+    const PAT = new Float32Array(tri * 3);
+    const GND = new Float32Array(tri * 3);
+    const LAY = new Float32Array(tri * 3);
     const fallback = pal.ramps.stone || [[0.5, 0.5, 0.5], [0.6, 0.6, 0.6], [0.7, 0.7, 0.7]];
 
     for (let t = 0; t < tri; t++) {
       const i3 = t * 3, i9 = t * 9;
-      const nx = mesh.nrm[i3], ny = mesh.nrm[i3 + 1], nz = mesh.nrm[i3 + 2];
+      let nx = mesh.nrm[i3], ny = mesh.nrm[i3 + 1], nz = mesh.nrm[i3 + 2];
+      if (!isFinite(nx) || !isFinite(ny) || !isFinite(nz)) {
+        // 网格里有个别面法线是 NaN（原光栅链路只做比较，不会炸；这里要拿它算偏移和纹理，
+        // 必须兜底，否则 NaN 会顺着位置属性污染整块几何）
+        const ax = mesh.pos[i9 + 3] - mesh.pos[i9], ay = mesh.pos[i9 + 4] - mesh.pos[i9 + 1], az = mesh.pos[i9 + 5] - mesh.pos[i9 + 2];
+        const bx = mesh.pos[i9 + 6] - mesh.pos[i9], byy = mesh.pos[i9 + 7] - mesh.pos[i9 + 1], bz = mesh.pos[i9 + 8] - mesh.pos[i9 + 2];
+        const ccx = ay * bz - az * byy, ccy = az * bx - ax * bz, ccz = ax * byy - ay * bx;
+        const len = Math.sqrt(ccx * ccx + ccy * ccy + ccz * ccz);
+        nx = len > 1e-9 ? ccx / len : 0; ny = len > 1e-9 ? ccy / len : 1; nz = len > 1e-9 ? ccz / len : 0;
+      }
       let lam = nx * L[0] + ny * L[1] + nz * L[2];
       if (lam < 0) lam = 0;
       let idx = lam > 0.66 ? 2 : lam > 0.30 ? 1 : 0;
       if (ny < -0.35) idx = 0;
       if (ny > 0.85 && lam > 0.5) idx = 2;
 
-      const ramp = pal.ramps[mesh.mat[t]] || fallback;
+      const mName = mesh.mat[t];
+      const tName = mesh.tag ? mesh.tag[t] : '';
+      // 属性是「每顶点」的：一个三角形三个顶点，必须都写，否则 aPat 只有前 1/3 有效
+      const pv = PAT_NUM[MAT_PAT[mName]] || 0;
+      const gv = tName === 'ground' ? 1 : 0;
+      PAT[t * 3] = pv; PAT[t * 3 + 1] = pv; PAT[t * 3 + 2] = pv;
+      GND[t * 3] = gv; GND[t * 3 + 1] = gv; GND[t * 3 + 2] = gv;
+      // 共面分层不再挪顶点（挪顶点会在接缝处露缝），改成片元里给一点深度偏置：
+      // 层号 = 优先级*100 + 材质序号，渲染时按层号微调 gl_FragDepth
+      const prio = LAYER_TAG[tName] != null ? LAYER_TAG[tName] : (LAYER_MAT[mName] != null ? LAYER_MAT[mName] : 0.4);
+      const layV = prio * 100 + (MAT_ORD[mName] || 0);
+      LAY[t * 3] = layV; LAY[t * 3 + 1] = layV; LAY[t * 3 + 2] = layV;
+      const ramp = pal.ramps[mName] || fallback;
       let r = ramp[idx][0], g = ramp[idx][1], b = ramp[idx][2];
-      if (grain) {
+      // 面级颗粒只给「小面」用：颗粒是给逐像素采样做伪纹理的，一旦落到 171m 见方的大平面上，
+      // 整块面被抬亮/压暗 6% 就成了画面里那些巨大的三角形色块。面积越大权重越小。
+      const e1x = mesh.pos[i9 + 3] - mesh.pos[i9], e1y = mesh.pos[i9 + 4] - mesh.pos[i9 + 1], e1z = mesh.pos[i9 + 5] - mesh.pos[i9 + 2];
+      const e2x = mesh.pos[i9 + 6] - mesh.pos[i9], e2y = mesh.pos[i9 + 7] - mesh.pos[i9 + 1], e2z = mesh.pos[i9 + 8] - mesh.pos[i9 + 2];
+      const cx = e1y * e2z - e1z * e2y, cy = e1z * e2x - e1x * e2z, cz = e1x * e2y - e1y * e2x;
+      const area = 0.5 * Math.sqrt(cx * cx + cy * cy + cz * cz);
+      let grainK = 0;
+      if (grain && area > 0.0001) {
+        grainK = grain * Math.min(1, 1.2 / area);
+        if (grainK < 0.004) grainK = 0;
+        if (grainK) {
         // 与原光栅同一套面级颗粒哈希，保证同面同亮
         const ax = mesh.pos[i9] + mesh.pos[i9 + 3] + mesh.pos[i9 + 6];
         const az = mesh.pos[i9 + 2] + mesh.pos[i9 + 5] + mesh.pos[i9 + 8];
         const gx2 = Math.floor(ax * 37), gz2 = Math.floor(az * 53);
         let hs = ((gx2 * 73856093) ^ (gz2 * 19349663)) | 0;
         hs = Math.abs(hs) % 997;
-        const k = 1 + ((hs / 997) - 0.5) * 2 * grain;
+        const k = 1 + ((hs / 997) - 0.5) * 2 * grainK;
         r *= k; g *= k; b *= k;
+        }
       }
       for (let v = 0; v < 3; v++) {
         const o = i9 + v * 3;
@@ -94,7 +162,10 @@
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(POS, 3));
     geo.setAttribute('normal', new THREE.BufferAttribute(NRM, 3));
-    geo.setAttribute('color', new THREE.BufferAttribute(COL, 3));
+    geo.setAttribute('aCol', new THREE.BufferAttribute(COL, 3));
+    geo.setAttribute('aPat', new THREE.BufferAttribute(PAT, 1));
+    geo.setAttribute('aGnd', new THREE.BufferAttribute(GND, 1));
+    geo.setAttribute('aLayer', new THREE.BufferAttribute(LAY, 1));
     geo.computeBoundingBox();
     return { geometry: geo, tri: tri };
   };
@@ -105,7 +176,7 @@
     if (!T) throw new Error('Three.js 未加载');
     T.ColorManagement.enabled = false;
 
-    const renderer = new T.WebGLRenderer({ canvas: canvasEl, antialias: false, alpha: false });
+    const renderer = new T.WebGLRenderer({ canvas: canvasEl, antialias: false, alpha: false, logarithmicDepthBuffer: true });
     renderer.setPixelRatio(1);
     renderer.outputColorSpace = T.LinearSRGBColorSpace;
 
@@ -116,7 +187,93 @@
     const root = new T.Group();
     scene.add(root);
 
-    const mat = new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide });
+    // 逐面纹理（与出图链路同一套公式）：顶点只带「面级底色 + 材质号」，
+    // 肌理在片元里按世界坐标算，所以 1px 块下也有砖缝/石板/水波，面数一点都不涨。
+    const MAT = new T.ShaderMaterial({
+      side: T.DoubleSide,
+      depthTest: true,
+      depthWrite: true,
+      vertexShader: [
+        '#include <common>',
+        '#include <logdepthbuf_pars_vertex>',
+        'attribute vec3 aCol;',
+        'attribute float aPat;',
+        'attribute float aLayer;',
+        'attribute float aGnd;',
+        'varying vec3 vPos;',
+        'varying vec3 vNrm;',
+        'varying vec3 vCol;',
+        'varying float vPat;',
+        'varying float vGnd;',
+        'varying float vLayer;',
+        'void main() {',
+        '  vPos = position; vNrm = normal; vCol = aCol; vPat = aPat; vGnd = aGnd; vLayer = aLayer;',
+        '  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);',
+        '  #include <logdepthbuf_vertex>',
+        '}'
+      ].join('\n'),
+      fragmentShader: [
+        '#include <common>',
+        '#include <logdepthbuf_pars_fragment>',
+        'varying vec3 vPos;',
+        'varying vec3 vNrm;',
+        'varying vec3 vCol;',
+        'varying float vPat;',
+        'varying float vGnd;',
+        'varying float vLayer;',
+        'void main() {',
+        '  #include <logdepthbuf_fragment>',
+        '  #if defined(USE_LOGDEPTHBUF) && defined(USE_LOGDEPTHBUF_EXT)',
+        '  gl_FragDepthEXT += vLayer * 5e-7;',
+        '  #endif',
+        '  vec3 c = vCol;',
+        '  vec3 n = vNrm;',
+        '  int pat = int(vPat + 0.5);',
+        '  bool usePat = (pat == 1 || pat == 2) ? abs(n.y) < 0.62',
+        '              : pat == 3 ? true',
+        '              : pat == 4 ? abs(n.y) > 0.7',
+        '              : pat == 5 ? abs(n.y) > 0.7 : false;',
+        '  if (vGnd < 0.5 && usePat) {',
+        '    float wx = vPos.x, wy = vPos.y, wz = vPos.z;',
+        '    if (pat == 5) {',
+        '      float gx = wx / 0.9, gz = wz / 0.6;',
+        '      float fx = mod(gx + (mod(floor(gz), 2.0) > 0.5 ? 0.5 : 0.0), 1.0);',
+        '      float fz = mod(gz, 1.0);',
+        '      float dX = min(fx, 1.0 - fx) * 0.9, dZ = min(fz, 1.0 - fz) * 0.6;',
+        '      if (dX < 0.03 || dZ < 0.03) c *= vec3(0.80, 0.80, 0.82);',
+        '      else if (dX < 0.06 || dZ < 0.06) c *= vec3(0.94, 0.94, 0.95);',
+        '    } else if (pat == 1) {',
+        '      float hor = abs(n.x) >= abs(n.z) ? wz : wx;',
+        '      float course = 0.33, jointW = 0.032, runW = 0.66;',
+        '      float row = floor(wy / course);',
+        '      float fy = wy / course - row;',
+        '      float fx = mod((hor + (mod(row, 2.0) > 0.5 ? runW * 0.5 : 0.0)) / runW, 1.0);',
+        '      float dY = min(fy, 1.0 - fy) * course;',
+        '      float dX = min(fx, 1.0 - fx) * runW;',
+        '      if (dY < jointW || dX < jointW) c *= vec3(0.80, 0.80, 0.82);',
+        '      else if (dY < jointW * 2.2) c *= vec3(0.94, 0.94, 0.95);',
+        '    } else if (pat == 2) {',
+        '      if (mod(wy / 0.9, 1.0) < 0.012) c *= 0.95;',
+        '      if (int(mod(floor(wx * 0.7) * 13.0 + floor(wy * 0.7) * 7.0, 5.0)) == 0) c *= 0.965;',
+        '    } else if (pat == 3) {',
+        '      float horW = abs(n.x) >= abs(n.z) ? wz : wx;',
+        '      c *= 0.93 + 0.13 * mod(horW / 0.24, 1.0);',
+        '    } else if (pat == 4) {',
+        '      float phase = (wz * 1.15 + wx * 0.38 + sin(wx * 0.42) * 0.9) * 6.2831853;',
+        '      float wv = 0.5 + 0.5 * sin(phase);',
+        '      float k3 = 0.88 + 0.18 * wv;',
+        '      c *= vec3(k3 * 0.98, k3, k3 * 1.04);',
+        '      if (wv > 0.93) c += vec3(0.031, 0.039, 0.047);',
+        '    }',
+        '  }',
+        '  if (vGnd > 0.5) {',
+        '    c *= 0.98 + 0.02 * float(int(mod(floor(vPos.x * 0.8) * 7.0 + floor(vPos.z * 0.8) * 5.0, 3.0))) / 2.0;',
+        '  }',
+        '  gl_FragColor = vec4(c, 1.0);',
+        '}'
+      ].join('\n')
+    });
+    const mat = MAT;
 
     const grid = new T.GridHelper(200, 200, 0x8b7f6a, 0xc7bb9f);
     grid.material.transparent = true;
@@ -130,7 +287,8 @@
     const postScene = new T.Scene();
     const postCam = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     const postMat = new T.MeshBasicMaterial({ toneMapped: false, depthTest: false });
-    postScene.add(new T.Mesh(new T.PlaneGeometry(2, 2), postMat));
+    const postQuad = new T.Mesh(new T.PlaneGeometry(2, 2), postMat);
+    postScene.add(postQuad);
 
     const S = {
       mesh: null, geo: null, tri: 0,
@@ -186,6 +344,11 @@
         const fov = 11 + 34 * S.persp;
         const halfV = Math.max(e.v, e.u / aspect) * view;
         const dist = (halfV / Math.tan((fov * Math.PI) / 360)) * 1.02;
+        // 近远裁面贴着包围球收紧：原来 0.1 / 10000 把 24 位深度的精度几乎全浪费，
+        // 城里大量同高共面的贴面（城内地面 / 地板 / 街道）会深度打架，看到的就是闪烁
+        const R = Math.sqrt(S.bx * S.bx + S.by * S.by + S.bz * S.bz);
+        persp.near = Math.max(0.5, dist - R * 1.6);
+        persp.far = dist + R * 1.6 + 10;
         persp.fov = fov;
         persp.aspect = aspect;
         persp.position.copy(target).addScaledVector(d, dist);
@@ -196,6 +359,11 @@
       const half = Math.max(e.v, e.u / aspect) * view;
       ortho.left = -half * aspect; ortho.right = half * aspect;
       ortho.top = half; ortho.bottom = -half;
+      {
+        const R = Math.sqrt(S.bx * S.bx + S.by * S.by + S.bz * S.bz);
+        ortho.near = Math.max(0.5, R * 0.4);
+        ortho.far = R * 4 + 20;
+      }
       ortho.position.copy(target).addScaledVector(d, Math.max(S.span * 3, 30));
       ortho.lookAt(target);
       ortho.updateProjectionMatrix();
@@ -206,8 +374,10 @@
       let rw, rh;
       if (S.blockPx > 0) {
         // 画面像素块固定 n 个 CSS 像素（城池这种大场面用这个口径）
-        rw = Math.round(S.w / S.blockPx);
-        rh = Math.round(S.h / S.blockPx);
+        // 用 ceil 而不是 round：保证每个块正好 n 个像素铺满画布，多出来的 1px 裁掉，
+        // 否则 1154/3=384.7 这种非整除会让块宽在 2~3px 之间反复跳（也就是“闪烁”）
+        rw = Math.ceil(S.w / S.blockPx);
+        rh = Math.ceil(S.h / S.blockPx);
       } else {
         // 按「每米多少像素」算，和出图口径同一把尺（单体古建用这个口径）
         const ppm = Math.max(0.5, S.ppm) * (Math.max(0.2, S.zoom) / 2);
@@ -238,6 +408,11 @@
       if (!S.running) return;
       S.raf = requestAnimationFrame(frame);
       if (!S.geo || !rt) return;
+      // 放大用精确整数倍：块口径下每个 RT 像素 → 正好 blockPx 个设备像素，
+      // 否则最近邻采样在非整除比例下会让块宽来回跳，看着就是闪烁
+      const px = Math.max(1, Math.ceil(S.w / Math.max(1, S.rtW)));
+      const py = Math.max(1, Math.ceil(S.h / Math.max(1, S.rtH)));
+      postQuad.scale.set((S.rtW * px) / S.w, (S.rtH * py) / S.h, 1);
       renderer.setRenderTarget(rt);
       renderer.render(scene, look());
       renderer.setRenderTarget(null);
@@ -328,5 +503,14 @@
     return api;
   };
 })(window);
+
+
+
+
+
+
+
+
+
 
 

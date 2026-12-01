@@ -23,7 +23,9 @@
 
   function blockFor(ppm) {
     const v = Number(ppm) || 8;
-    return Math.max(1, Math.min(12, Math.round(64 / v)));
+    // 8px/m 档 → 3px 块（能看清城墙垛口与街巷），16 → 2px，32/64 → 1px
+    // 原来 8 档直接给 8px 块，144×85 的图拉满 1150px 舞台，锯齿会大得像一堆三角形
+    return Math.max(1, Math.min(8, Math.round(24 / v)));
   }
 
   function sizeOf() {
