@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>国风古建 · 城池像素工坊</title>
-<link rel="stylesheet" href="css/app.css?v=20261125p2t" />
+<link rel="stylesheet" href="css/app.css?v=20261201p1" />
 <link rel="stylesheet" href="css/city.css?v=20261125p2t" />
 </head>
 <body>
@@ -18,6 +18,7 @@
     </div>
     <a class="btn ghost switch-btn" href="index.html" title="回到古建工坊：造单栋建筑">古建工坊</a>
     <button class="btn switch-btn" id="btnMode" title="切换渲染内核：GPU（WebGL2 硬件光栅）/ CPU（软件光栅）">GPU</button>
+    <button class="btn ghost switch-btn" id="btnLive" title="当前：像素出图；点一下进实时三维视图（拖动即可环视）">实时</button>
     <div class="topbar-actions">
       <div class="dens">
         <label for="densRange">像素密度</label>
@@ -119,6 +120,7 @@
 
       <div class="canvas-wrap" id="canvasWrap">
         <canvas id="view"></canvas>
+        <canvas id="view3d" aria-hidden="true"></canvas>
         <div class="canvas-hint" id="hint">右键左右拖动转方位 / 上下拖动调俯角 · Shift+右键拖动平移 · 按住 ← → ↑ ↓ 平移 · 滚轮以光标为锚点缩放 · 双击复位</div>
         <div class="busy" id="busy">正在筑城…</div>
       </div>
@@ -150,6 +152,8 @@
   <script src="src/ancient-build/70-city.js?v=20261125p2t"></script>
   <script src="src/ancient-build/80-assembly.js?v=20261125p2t"></script>
   <script src="js/gf-render.js?v=20261125p2t"></script>
+  <script src="js/three.min.js?v=20261201p1"></script>
+  <script src="js/gf-viewer.js?v=20261201p1"></script>
   <script src="js/gf-presets.js?v=20261125p2t"></script>
   <script src="js/gf-export.js?v=20261125p2t"></script>
   <script src="js/gf-city.js?v=20261125p2t"></script>
@@ -157,6 +161,7 @@
   <script src="src/city-ui/00-shell.js?v=20261125p2t"></script>
   <script src="src/city-ui/10-controls.js?v=20261125p2t"></script>
   <script src="src/city-ui/20-render.js?v=20261125p2t"></script>
+  <script src="src/city-ui/25-viewer.js?v=20261201p1"></script>
   <script src="src/city-ui/30-interactions.js?v=20261125p2t"></script>
   <script src="src/city-ui/40-export.js?v=20261125p2t"></script>
   <script src="src/city-ui/50-ancient-import.js?v=20261125p2t"></script>

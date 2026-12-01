@@ -1,0 +1,181 @@
+'use strict';
+/* ============================================================================
+ * 城池工坊 · 实时视图接入（方案 B）
+ * 与古建页同一套 GF.Viewer，差别只在口径：城池画幅大，「密度档」直接换成像素块：
+ *   8px/m 档 → 8px 块（粗颗粒像素城）· 16 → 4px · 32 → 2px · 64 → 1px
+ * 出图链路一行未动：导出、精灵表、ZIP 全部照旧。
+ * ==========================================================================*/
+(function () {
+  const $ = (s) => document.querySelector(s);
+  const view3d = $('#view3d');
+  const canvas2d = $('#view');
+  if (!view3d || !GF.Viewer) return;
+
+  let viewer = null;
+  function live() { return !!state.live; }
+
+  function ensureViewer() {
+    if (viewer) return viewer;
+    viewer = new GF.Viewer(view3d);
+    state.viewer = viewer;
+    return viewer;
+  }
+
+  function blockFor(ppm) {
+    const v = Number(ppm) || 8;
+    return Math.max(1, Math.min(12, Math.round(64 / v)));
+  }
+
+  function sizeOf() {
+    const wrapEl = $('#canvasWrap');
+    return [wrapEl.clientWidth || 1200, wrapEl.clientHeight || 800];
+  }
+
+  function syncStat(t0) {
+    if (!viewer) return;
+    const s = viewer.state;
+    const info = (state.mesh && state.mesh.cityInfo) || {};
+    const ms = t0 ? ` · 建模 ${Math.round(performance.now() - t0)}ms` : '';
+    $('#stat').textContent = `实时 · 三角面 ${s.tri.toLocaleString()} · RT ${s.rtW}×${s.rtH}px · ${s.blockPx || '—'}px 块${ms}`;
+    const gateN = info.gates ? Object.values(info.gates).reduce((a, b) => a + b, 0) : 0;
+    const exN = info.extras || 0;
+    const cityStat = $('#cityStat');
+    if (cityStat) {
+      cityStat.textContent = `${info.cells || state.city.cols * state.city.rows} 坊 · 城墙 ${state.city.wallH}m · ` +
+        `${gateN ? `坊门 ${gateN} 座 · ` : ''}${exN ? `古建 ${exN} 座 · ` : ''}${info.life ? `生活 ${info.life} 件 · ` : ''}种子 ${state.city.seed}`;
+    }
+  }
+
+  // 供 20-render.js 的 rebuild 调用：几何建好就直接交 Three，跳过整帧光栅
+  window.liveRebuild = function (t0) {
+    if (!viewer) return;
+    const r = state.city.render;
+    viewer.setPalette(r.palette, true);
+    viewer.setBlock(blockFor(r.ppm));
+    viewer.setPitch(r.pitch);
+    viewer.setPersp(r.persp == null ? 0 : Number(r.persp));
+    if (state.mesh) viewer.setMesh(state.mesh);
+    syncStat(t0);
+  };
+
+  function setLive(on) {
+    if (on === live()) return;
+    state.live = !!on;
+    try { localStorage.setItem('gf.liveCity', on ? 'on' : 'off'); } catch (e) {}
+
+    const b = $('#btnLive');
+    if (b) {
+      b.textContent = on ? '出图' : '实时';
+      b.classList.toggle('on', on);
+    }
+    const modeBtn = $('#btnMode');
+    if (modeBtn) modeBtn.disabled = on;
+    document.body.classList.toggle('live-mode', on);
+
+    if (on) {
+      const v = ensureViewer();
+      const [w, h] = sizeOf();
+      const r = state.city.render;
+      view3d.classList.add('on');
+      canvas2d.style.display = 'none';
+      try { canvas2d.width = 1; canvas2d.height = 1; } catch (e) {}
+      v.resize(w, h);
+      v.setPalette(r.palette);
+      v.setPitch(r.pitch);
+      v.setPersp(r.persp == null ? 0 : Number(r.persp));
+      v.setZoom(2);
+      v.setBlock(blockFor(r.ppm));
+      // 城池网格最吃细分：粗盒去掉 0.22m 细分后城墙/街面大幅减面，改参数才不用等
+      GF.viewerCoarse(on);
+      if (state.mesh) rebuild(true);
+      v.start();
+      syncStat(0);
+      const hint = $('#hint');
+      if (hint) hint.textContent = '实时三维：拖动环视 · 滚轮缩放 · 双击复位；俯角/透视/密度滑条直接作用到三维相机。切回「出图」即可导出';
+    } else {
+      if (viewer) viewer.stop();
+      view3d.classList.remove('on');
+      canvas2d.style.display = '';
+      const hint = $('#hint');
+      if (hint) hint.textContent = '右键左右拖动转旋向 / 上下拖动调俯视 · Shift+右键拖动平移 · 滚轮以光标为锚点缩放 · 双击复位';
+      GF.viewerCoarse(false);
+      if (state.mesh) rebuild(true);
+    }
+  }
+
+  /* ---------- 轨道交互 ---------- */
+  let drag = null;
+  view3d.addEventListener('pointerdown', (e) => {
+    if (!live() || !viewer) return;
+    drag = { x: e.clientX, y: e.clientY, yaw: viewer.state.yaw, pitch: viewer.state.pitch };
+    view3d.setPointerCapture(e.pointerId);
+  });
+  view3d.addEventListener('pointermove', (e) => {
+    if (!drag || !viewer) return;
+    const yaw = drag.yaw + (e.clientX - drag.x) * 0.5;
+    const pitch = Math.max(15, Math.min(86, drag.pitch + (e.clientY - drag.y) * 0.3));
+    viewer.setYaw(yaw);
+    viewer.setPitch(pitch);
+    state.city.render.yaw = Math.round(((yaw % 360) + 360) % 360);
+    state.city.render.pitch = Math.round(pitch);
+    const pr = $('#pitchRange'), pv = $('#pitchVal');
+    if (pr) pr.value = Math.round(pitch);
+    if (pv) pv.textContent = Math.round(pitch);
+  });
+  view3d.addEventListener('pointerup', () => { drag = null; });
+  view3d.addEventListener('pointercancel', () => { drag = null; });
+  view3d.addEventListener('wheel', (e) => {
+    if (!live() || !viewer) return;
+    e.preventDefault();
+    const z = Math.max(0.55, Math.min(8, viewer.state.zoom * (e.deltaY > 0 ? 0.92 : 1.08)));
+    viewer.setZoom(z);
+  }, { passive: false });
+  view3d.addEventListener('dblclick', () => {
+    if (!live() || !viewer) return;
+    viewer.setYaw(45); viewer.setPitch(30); viewer.setZoom(2);
+    state.city.render.yaw = 45; state.city.render.pitch = 30;
+    viewer.draw();
+  });
+
+  /* ---------- 滑条在实时模式下直接驱动三维相机 ---------- */
+  window.addEventListener('input', (e) => {
+    if (!live() || !viewer) return;
+    const t = e.target;
+    if (t.id === 'pitchRange') {
+      e.stopPropagation();
+      const v = Math.max(15, Math.min(88, Math.round(Number(t.value))));
+      state.city.render.pitch = v;
+      viewer.setPitch(v);
+      const pv = $('#pitchVal'); if (pv) pv.textContent = v;
+      syncStat(0);
+    } else if (t.id === 'perspRange') {
+      e.stopPropagation();
+      const k = Math.max(0, Math.min(1, Number(t.value) / 100));
+      state.city.render.persp = k;
+      viewer.setPersp(k);
+      const pv = $('#perspVal'); if (pv) pv.textContent = Math.round(k * 100);
+    } else if (t.id === 'densRange') {
+      e.stopPropagation();
+      const v = Number(t.value);
+      state.city.render.ppm = v;
+      const dv = $('#densVal'); if (dv) dv.textContent = v;
+      viewer.setBlock(blockFor(v));
+      syncStat(0);
+    }
+  }, true);
+
+  const btn = $('#btnLive');
+  if (btn) btn.addEventListener('click', () => setLive(!live()));
+
+  window.addEventListener('resize', () => {
+    if (!live() || !viewer) return;
+    const [w, h] = sizeOf();
+    viewer.resize(w, h);
+  });
+
+  window.addEventListener('load', () => {
+    let saved = null;
+    try { saved = localStorage.getItem('gf.liveCity'); } catch (e) {}
+    if (saved === 'on' && state.mesh) setLive(true);
+  });
+})();

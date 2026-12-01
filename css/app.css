@@ -354,3 +354,15 @@ body.has-bld-part .bld-panel { bottom: 108px; }
 .bld-panel { bottom: 64px; max-height: calc(100vh - 150px); }
 .bld-panel .cp-row { flex-wrap: wrap; }
 .bld-panel .cp-row select { max-width: 118px; }
+/* ===== 实时三维视图（方案 B：与 #view 互斥显示） ===== */
+canvas#view3d {
+  position: absolute; left: 50%; top: 50%;
+  transform: translate(-50%, -50%);
+  display: none; z-index: 1;
+  cursor: grab; touch-action: none;
+  box-shadow: 0 2px 18px rgba(90, 74, 50, .16);
+}
+canvas#view3d.on { display: block; }
+canvas#view3d:active { cursor: grabbing; }
+body.live-mode .scale-bar { display: none; }
+

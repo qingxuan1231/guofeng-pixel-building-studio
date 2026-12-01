@@ -105,6 +105,22 @@
       state.moves = state.mesh.moves || [];
       // 网格重建后占用/边缘可能已变（移动陈设、改尺寸等），取景缓存作废强制重算
       state.fitExtent = null; state.fitKey = '';
+      // 实时后端：几何重建完就交给 Three，不做整帧软光栅（也不碰 2D 画布）
+      if (state.live && state.viewer) {
+        state.viewer.setPalette(r.render.palette, true);
+        state.viewer.setPitch(r.render.pitch);
+        state.viewer.setPersp(r.render.persp == null ? 0 : Number(r.render.persp));
+        state.viewer.setMesh(state.mesh);
+        if (state.selItem != null && !envItems()[state.selItem]) state.selItem = null;
+        const lb = state.mesh.bounds('ground');
+        const vs = state.viewer.state;
+        $('#stat').textContent = `实时 · 三角面 ${state.mesh.triCount.toLocaleString()} · RT ${vs.rtW}×${vs.rtH}px · 占地 ${(lb.x1 - lb.x0).toFixed(1)}×${(lb.z1 - lb.z0).toFixed(1)}m`;
+        paintCompPanel();
+        buildCompBar();
+        buildBldBar();
+        if (!skipBld) paintBldPanel();
+        return;
+      }
       state.frame = GF.render(state.mesh, previewOpts());
       rememberViewFrame();
       draw();

@@ -305,6 +305,14 @@
     setTimeout(() => {
       const t0 = performance.now();
       state.mesh = GF.buildCity(state.city);
+      // 实时后端：几何建好就交 Three，跳过整帧软光栅（出图链路完全不受影响）
+      if (state.live && state.viewer && typeof liveRebuild === 'function') {
+        state.busy = false;
+        setBusy(false, '');
+        liveRebuild(t0);
+        if (state.pending) { state.pending = false; rebuild(keepView); }
+        return;
+      }
       state.frame = GF.render(state.mesh, renderOpts(null, null, true));
       state.orbitStickPPM = 0; // 新 mesh 包围盒/取景已变，旧粘滞档位无意义
       state.pendingRender = false;
