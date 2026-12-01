@@ -1,9 +1,10 @@
 'use strict';
   /* ------------------------------ 控件定义 ------------------------------ */
-  // 拉条滚轮增减：悬浮在 range 上滚动鼠标，一次滚动手势最多调 1 步并复用原 input 逻辑。
+  // 拉条滚轮增减：悬浮在 range 上滚动鼠标，一次滚动手势最多调 1 份步进并复用原 input 逻辑。
+  // wheelStep 传入独立滚轮步长（如像素密度按 1px/m 细调、透视按 0.01 细调），默认沿用滑块自身 step。
   // 平滑滚轮/触控板一次手势会连续触发多个 wheel 事件（毫秒级间隔），
   // 用时间节流把连续事件合并成一次，避免滚一格就加十几步。
-  function bindRangeWheel(el) {
+  function bindRangeWheel(el, wheelStep) {
     if (!el) return;
     let acc = 0, lastT = 0;
     el.addEventListener('wheel', (e) => {
@@ -15,7 +16,7 @@
       const now = Date.now();
       if (now - lastT < 150) return; // 150ms 内的连续事件视为同一手势，忽略
       lastT = now;
-      const step = Number(el.step) || 1;
+      const step = wheelStep != null ? wheelStep : (Number(el.step) || 1);
       const dv = acc >= 0 ? step : -step;
       acc = 0;
       const min = Number(el.min), max = Number(el.max);
@@ -256,7 +257,7 @@
       items: [
         { path: 'render.ppm', label: '像素 / 米', type: 'range', min: 8, max: 120, step: 1 },
         { path: 'render.pitch', label: '俯视角度', type: 'range', min: 18, max: 55, step: 1, unit: '°' },
-        { path: 'render.persp', label: '透视强度', type: 'range', min: 0, max: 1, step: 0.05 },
+        { path: 'render.persp', label: '透视强度', type: 'range', min: 0, max: 1, step: 0.01 },
         { path: 'render.outline', label: '描边', type: 'toggle' },
         { path: 'render.shadow', label: '投影', type: 'toggle' },
         { path: 'render.sunAz', label: '光照方位', type: 'select', opts: SHADOW_DIRS, dep: { path: 'render.shadow', equals: true } },

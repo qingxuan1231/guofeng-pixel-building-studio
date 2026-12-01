@@ -564,6 +564,7 @@
       const path = el.dataset.path;
       const kind = el.dataset.kind;
       if (kind === 'rng') {
+        bindRangeWheel(el);
         el.addEventListener('input', () => {
           const v = +el.value;
           bldSetPath(path, v);

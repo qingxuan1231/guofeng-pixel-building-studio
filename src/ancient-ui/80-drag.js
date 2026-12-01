@@ -259,6 +259,7 @@
     } catch (e) { console.error(e); }
   }
   function bindCompSlider(el, fn) {
+    bindRangeWheel(el);
     el.addEventListener('pointerdown', () => { dragPreviewHeld = true; });
     el.addEventListener('input', fn);
     const end = () => {
