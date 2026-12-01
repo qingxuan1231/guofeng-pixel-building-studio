@@ -852,6 +852,56 @@
     }
     if (o.windDuo) windDuoAtCorners(mb, cx, cz, xe, ze, yb + up, o.tag);
     addRidge(mb, cx, cz, xe, xr, yb + rise * 0.54, rise * 0.46, o);
+
+    // 山墙与屋面之间的“缝合”（歇山收山专用）：
+    // 墙顶低于屋面底 yb（斗拱抬高檐口）、且墙端超出收山线 xi/zi 时，
+    // 墙顶带会在收山线与墙端之间空出一圈矩形缺口（门外侧看是两条透明带）。
+    // 沿墙顶带按 0.22m 网格铺一圈贴合坡底的封山板——顶面比对应坡面低 3.5cm
+    // （防 z-buffer 共面闪烁），板面只能被瓦垄压住，任何视角都看不到背景。
+    if (o.sew && o.sew.topY < yb - 0.02) {
+      const STY = o.sew.topY;
+      const sHX = o.sew.halfX || 0, sHZ = o.sew.halfZ || 0;
+      const sMat = o.sew.mat || o.wallMat || 'brick';
+      const sTag = o.tag + '·封山';
+      const STEP = 0.22;
+      const sY = (p) => p[1] - 0.035;
+      // X 侧两带（左右山墙端）：沿 x 从收山线(±xi)铺到墙端
+      for (const s of [-1, 1]) {
+        const xA = xi, xB = Math.min(sHX, xe - 0.05);
+        if (xB - xA < 0.06) continue;
+        const nx = GF.clamp(Math.round((xB - xA) / STEP), 2, 80);
+        for (let k = 0; k < nx; k++) {
+          const x0 = xA + (xB - xA) * k / nx, x1 = xA + (xB - xA) * (k + 1) / nx;
+          const xc = (x0 + x1) / 2;
+          const v = (xc - xe) / (xi - xe);
+          const Am = (1 - v) * ze + v * zi;      // 该行坡面 z 半宽
+          const zL = Math.min(sHZ, Am - 0.01);
+          if (zL < 0.03) continue;
+          const yP = sY(lowX(s)(0.5, v));
+          if (yP - STY < 0.02) continue;
+          const bx0 = cx + s * x0, bx1 = cx + s * x1;
+          mb.box(Math.min(bx0, bx1), Math.max(bx0, bx1), STY, yP, cz - zL, cz + zL, sMat, sTag);
+        }
+      }
+      // Z 侧两带（前后墙端）：沿 z 从收山线(±zi)铺到墙深
+      for (const s of [-1, 1]) {
+        const zA = zi, zB = Math.min(sHZ, ze - 0.05);
+        if (zB - zA < 0.06) continue;
+        const nz = GF.clamp(Math.round((zB - zA) / STEP), 2, 80);
+        for (let k = 0; k < nz; k++) {
+          const z0 = zA + (zB - zA) * k / nz, z1 = zA + (zB - zA) * (k + 1) / nz;
+          const zc = (z0 + z1) / 2;
+          const v = (ze - zc) / (ze - zi);
+          const Bm = (1 - v) * xe + v * xi;      // 该行坡面 x 半宽
+          const xL = Math.min(sHX, Bm - 0.01);
+          if (xL < 0.03) continue;
+          const yP = sY(lowZ(s)(0.5, v));
+          if (yP - STY < 0.02) continue;
+          const bz0 = cz + s * z0, bz1 = cz + s * z1;
+          mb.box(cx - xL, cx + xL, STY, yP, Math.min(bz0, bz1), Math.max(bz0, bz1), sMat, sTag);
+        }
+      }
+    }
   }
 
   /* ------------------------------ 攒尖顶 ------------------------------ */

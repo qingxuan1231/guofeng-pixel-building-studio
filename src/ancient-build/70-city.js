@@ -258,7 +258,8 @@
         cx: 0, cz: 0, x0: -W2 / 2 - r.eave, x1: W2 / 2 + r.eave,
         z0: -D2 / 2 - r.eave, z1: D2 / 2 + r.eave,
         yb: top.topY, rise: r.slope * (D2 / 2 + r.eave) * 1.1, type: 'gableHip',
-        tile: r.tile, tileB: r.tileB, upturn: r.upturn, ridgeStyle: 'ornate', beasts: 2, tag: '城楼顶'
+        tile: r.tile, tileB: r.tileB, upturn: r.upturn, ridgeStyle: 'ornate', beasts: 2, tag: '城楼顶',
+        sew: { topY: top.topY, halfX: W2 / 2, halfZ: D2 / 2, mat: r.wallMat }
       });
     }
   }

@@ -218,7 +218,8 @@
         z0: -D2 / 2 - r.eave, z1: D2 / 2 + r.eave,
         yb: top.roofY, rise: r.slope * (D2 / 2 + r.eave) * 1.1, type: 'gableHip',
         tile: r.tile, tileB: r.tileB, upturn: r.upturn,
-        ridgeStyle: 'ornate', beasts: 2, finial: false, tag: '城楼顶'
+        ridgeStyle: 'ornate', beasts: 2, finial: false, tag: '城楼顶',
+        sew: { topY: top.topY, halfX: W2 / 2, halfZ: D2 / 2, mat: r.wallMat }
       });
     }
     if (r.plaque) P.plaque(mb, { dir: 'front', at: D2 / 2 - 0.02, uc: 0, vc: top.topY - 0.9, w: 2.2, h: 0.6, chars: 4 });
