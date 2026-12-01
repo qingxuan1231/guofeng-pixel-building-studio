@@ -124,7 +124,7 @@
       v.start();
       syncStat(0);
       const hint = $('#hint');
-      if (hint) hint.textContent = '实时三维：拖动环视 · 滚轮缩放 · 双击复位；俯角/透视/密度滑条直接作用到三维相机。切回「出图」即可导出';
+      if (hint) hint.textContent = '实时三维：拖动环视 · Shift+拖动（或中键）平移 · ←→↑↓ 平移 · 滚轮缩放 · 双击复位；俯角/透视/密度滑条直接作用到三维相机。切回「出图」即可导出';
     } else {
       if (viewer) viewer.stop();
       view3d.classList.remove('on');
@@ -140,11 +140,25 @@
   let drag = null;
   view3d.addEventListener('pointerdown', (e) => {
     if (!live() || !viewer) return;
-    drag = { x: e.clientX, y: e.clientY, yaw: viewer.state.yaw, pitch: viewer.state.pitch };
+    const pan = e.shiftKey || e.button === 1;
+    if (e.button === 1) e.preventDefault();
+    drag = {
+      x: e.clientX, y: e.clientY, pan: pan,
+      yaw: viewer.state.yaw, pitch: viewer.state.pitch,
+      px: viewer.state.panX, py: viewer.state.panY
+    };
     view3d.setPointerCapture(e.pointerId);
   });
+  view3d.addEventListener('auxclick', (e) => { if (live() && e.button === 1) e.preventDefault(); });
+  view3d.addEventListener('contextmenu', (e) => { if (live()) e.preventDefault(); });
   view3d.addEventListener('pointermove', (e) => {
     if (!drag || !viewer) return;
+    if (drag.pan) {
+      const s3 = viewer.state;
+      const kx = 2 / Math.max(1, s3.w), ky = 2 / Math.max(1, s3.h);
+      viewer.setPan(drag.px - (e.clientX - drag.x) * kx, drag.py + (e.clientY - drag.y) * ky);
+      return;
+    }
     const yaw = drag.yaw + (e.clientX - drag.x) * 0.5;
     const pitch = Math.max(15, Math.min(86, drag.pitch + (e.clientY - drag.y) * 0.3));
     viewer.setYaw(yaw);
@@ -165,10 +179,28 @@
   }, { passive: false });
   view3d.addEventListener('dblclick', () => {
     if (!live() || !viewer) return;
-    viewer.setYaw(45); viewer.setPitch(30); viewer.setZoom(2);
+    viewer.setYaw(45); viewer.setPitch(30); viewer.setZoom(2); viewer.setPan(0, 0);
     state.city.render.yaw = 45; state.city.render.pitch = 30;
     viewer.draw();
   });
+
+  /* ---------- 方向键平移（实时） ---------- */
+  window.addEventListener('keydown', (e) => {
+    if (!live() || !viewer) return;
+    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable)) return;
+    const k = e.key;
+    const step = e.shiftKey ? 0.03 : 0.09;
+    const s3 = viewer.state;
+    let dx = 0, dy = 0;
+    if (k === 'ArrowLeft' || k === '<') dx = 1;
+    else if (k === 'ArrowRight' || k === '>') dx = -1;
+    else if (k === 'ArrowUp') dy = -1;
+    else if (k === 'ArrowDown') dy = 1;
+    if (!dx && !dy) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    viewer.setPan(s3.panX + dx * step, s3.panY + dy * step);
+  }, true);
 
   /* ---------- 滑条在实时模式下直接驱动三维相机 ---------- */
   window.addEventListener('input', (e) => {
