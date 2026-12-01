@@ -36,48 +36,36 @@
       GF.beamBetween(mb, [x, y + 2.1, -w / 2 + 0.25], [x, y + 2.1, w / 2 - 0.25], 0.06, 0.2, 'wood', '挂落');
     }
     if (!r.cut.roof) {
-      // 连续卷棚顶：沿拱线逐站放样，檐口落在各柱柱头上，别按每段取平均高度（那样会浮空/柱头穿顶）
+      // 檐枋 + 挑檐梁：柱头之间连成圈梁，再把屋面挑出去，
+    // 否则瓦面像是直接从柱头「长」出来（原来最像帐篷的地方就在这里）
+    const yCol = (t) => deckY + Math.sin(Math.PI * t) * (r.arch || 1.2) + 2.5;
+    const colAt = (i) => {
+      const t = 0.1 + (i / nCol) * 0.8;
+      return { x: -span / 2 + span * t, y: yCol(t), z: w / 2 - 0.25 };
+    };
+    for (let i = 0; i < nCol; i++) {
+      const a = colAt(i), b = colAt(i + 1);
+      for (const sz of [-1, 1]) {
+        GF.beamBetween(mb, [a.x, a.y - 0.06, sz * a.z], [b.x, b.y - 0.06, sz * b.z], 0.16, 0.22, r.colMat, '廊顶·檐枋', i === 0 ? 'both' : 'end');
+      }
+    }
+    // 出檐由屋面里的檐檩 + 檐椽托住，这里不再单独立一排挑檐梁（那排细杆看着像扎在檐下的棍子）
+      // 随拱悬山瓦顶：檐口沿拱线、正脊随拱起、真瓦垄 + 瓦当 + 两端起翘 + 山花博风
       const zE = w / 2 + 0.5;
-      const yCol = (t) => deckY + Math.sin(Math.PI * t) * (r.arch || 1.2) + 2.5;
-      const stations = [];
-      for (let i = 0; i <= nCol; i++) {
-        const t = 0.1 + (i / nCol) * 0.8;
-        const x = -span / 2 + span * t;
-        const yc = yCol(t);
-        stations.push({
-          x,
-          eaveL: [x, yc + 0.04, -zE],
-          eaveR: [x, yc + 0.04, zE],
-          ridge: [x, yc + 0.66, 0]
-        });
-      }
-      // 两端各再放一跨短的，让屋顶探出端柱一点，端头不再顶在柱子上
-      for (const s of [1, -1]) {
-        const src = s > 0 ? stations[stations.length - 1] : stations[0];
-        const dx = s * 0.45;
-        stations.splice(s > 0 ? stations.length : 0, 0, {
-          x: src.x + dx,
-          eaveL: [src.x + dx, src.eaveL[1], -zE],
-          eaveR: [src.x + dx, src.eaveR[1], zE],
-          ridge: [src.x + dx, src.ridge[1], 0]
-        });
-      }
-      for (let i = 0; i < stations.length - 1; i++) {
-        const a = stations[i], b = stations[i + 1];
-        // 两侧坡面
-        mb.quad(a.eaveR, b.eaveR, b.ridge, a.ridge, r.tile, '廊顶');
-        mb.quad(b.eaveL, a.eaveL, a.ridge, b.ridge, r.tile, '廊顶');
-        // 瓦垄：脊上补一道深色压顶，檐口收边
-        mb.quad([a.ridge[0], a.ridge[1] + 0.02, -0.1], [b.ridge[0], b.ridge[1] + 0.02, -0.1],
-          [b.ridge[0], b.ridge[1] + 0.02, 0.1], [a.ridge[0], a.ridge[1] + 0.02, 0.1], r.tileB, '廊顶·脊');
-        GF.beamBetween(mb, [a.eaveR[0], a.eaveR[1] - 0.1, a.eaveR[2]], [b.eaveR[0], b.eaveR[1] - 0.1, b.eaveR[2]], 0.12, 0.14, 'woodDark', '廊顶·连檐', i === 0 ? 'both' : 'end');
-        GF.beamBetween(mb, [a.eaveL[0], a.eaveL[1] - 0.1, a.eaveL[2]], [b.eaveL[0], b.eaveL[1] - 0.1, b.eaveL[2]], 0.12, 0.14, 'woodDark', '廊顶·连檐', i === 0 ? 'both' : 'end');
-      }
-      // 两端山面封口，避免从端头看进空腔
-      for (const s of [stations[0], stations[stations.length - 1]]) {
-        mb.tri(s.eaveL, s.eaveR, s.ridge, 'wood', '廊顶·山面');
-        mb.tri(s.eaveR, s.eaveL, s.ridge, 'wood', '廊顶·山面');
-      }
+      const x0 = -span / 2 + span * 0.1 - 0.45;
+      const x1 = span / 2 - span * 0.1 + 0.45;
+      GF.roofs.bridge(mb, {
+        x0, x1, zE,
+        yE: (u) => yCol(0.1 + 0.8 * u) + 0.04,
+        rise: zE * 0.42,
+        up: 0.34,
+        tile: r.tile,
+        tileB: r.tileB || r.tile,
+        tileEnd: r.tileEnd || r.tileB || r.tile,
+        ridgeMat: r.tileB || r.tile,
+        gableMat: 'wood',
+        tag: '廊顶'
+      });
     }
   }
 

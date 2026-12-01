@@ -136,7 +136,7 @@
       v.start();
       syncHud();
       const hint = $('#hint');
-      if (hint) hint.textContent = '实时三维：拖动环视 · 滚轮缩放 · 双击复位；俯角/透视/密度滑条直接作用到三维相机，改任意参数即时重建。点选与拖动陈设请切回「出图」';
+      if (hint) hint.textContent = '实时三维：拖动环视 · Shift+拖动（或按住中键）平移 · ←→↑↓ 平移 · 滚轮缩放 · 双击复位；俯角/透视/密度滑条直接作用到三维相机，改任意参数即时重建。点选与拖动陈设请切回「出图」';
     } else {
       if (viewer) viewer.stop();
       view3d.classList.remove('on');
@@ -158,11 +158,29 @@
   let drag = null;
   view3d.addEventListener('pointerdown', (e) => {
     if (!live() || !viewer) return;
-    drag = { x: e.clientX, y: e.clientY, yaw: viewer.state.yaw, pitch: viewer.state.pitch };
+    const pan = e.shiftKey || e.button === 1;
+    if (e.button === 1) e.preventDefault();
+    drag = {
+      x: e.clientX, y: e.clientY, pan: pan,
+      yaw: viewer.state.yaw, pitch: viewer.state.pitch,
+      px: viewer.state.panX, py: viewer.state.panY
+    };
     view3d.setPointerCapture(e.pointerId);
   });
+  // 中键在 Chrome 里会触发自动滚动，实时画布上要压住
+  view3d.addEventListener('auxclick', (e) => { if (live() && e.button === 1) e.preventDefault(); });
+  view3d.addEventListener('contextmenu', (e) => { if (live()) e.preventDefault(); });
   view3d.addEventListener('pointermove', (e) => {
     if (!drag || !viewer) return;
+    if (drag.pan) {
+      // 画面跟着手走：1 个画布宽 = 2 个半视宽
+      const s3 = viewer.state;
+      const kx = 2 / Math.max(1, s3.w), ky = 2 / Math.max(1, s3.h);
+      viewer.setPan(drag.px - (e.clientX - drag.x) * kx, drag.py + (e.clientY - drag.y) * ky);
+      const hintEl = $('#hint');
+      if (hintEl) hintEl.dataset.panning = '1';
+      return;
+    }
     const yaw = drag.yaw + (e.clientX - drag.x) * 0.55;
     const pitch = Math.max(4, Math.min(86, drag.pitch + (e.clientY - drag.y) * 0.35));
     viewer.setYaw(yaw);
@@ -184,11 +202,31 @@
   }, { passive: false });
   view3d.addEventListener('dblclick', () => {
     if (!live() || !viewer) return;
-    viewer.setYaw(45); viewer.setPitch(30); state.zoom = 2; viewer.setZoom(2);
+    viewer.setYaw(45); viewer.setPitch(30); state.zoom = 2; viewer.setZoom(2); viewer.setPan(0, 0);
     state.recipe.render.yaw = 45; state.recipe.render.pitch = 30;
     viewer.draw();
     syncHud();
   });
+
+  /* ---------- 方向键平移（实时） ---------- */
+  // 原 2D 交互把 ←→↑↓ 接到 canvas.style.transform 上；实时模式下画布是隐藏的，
+  // 不截住的话按方向键「什么都没动」，也就是之前反馈的「平移失效」。
+  window.addEventListener('keydown', (e) => {
+    if (!live() || !viewer) return;
+    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.isContentEditable)) return;
+    const k = e.key;
+    const step = e.shiftKey ? 0.03 : 0.09;
+    const s3 = viewer.state;
+    let dx = 0, dy = 0;
+    if (k === 'ArrowLeft' || k === '<') dx = 1;
+    else if (k === 'ArrowRight' || k === '>') dx = -1;
+    else if (k === 'ArrowUp') dy = -1;
+    else if (k === 'ArrowDown') dy = 1;
+    if (!dx && !dy) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    viewer.setPan(s3.panX + dx * step, s3.panY + dy * step);
+  }, true);
 
   /* ---------- 相机滑条在实时模式下直接驱动 3D 相机 ---------- */
   // 捕获阶段截住，避免走到原「轻量帧」那条整帧重光栅的路径

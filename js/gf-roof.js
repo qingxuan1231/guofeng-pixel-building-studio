@@ -1178,6 +1178,95 @@
   /* ------------------------------ 统一入口 ------------------------------ */
   // 统一的默认值注入：剪边 / 悬鱼 / 风铎 / 山花材质 直接从配方透传，避免每处调用都重复写
   let ROOF_DEF = {};
+
+  /* ------------------------------ 廊桥（随拱屋面） ------------------------------ */
+  // 廊桥的屋顶不能是一张光板：形制按「悬山两坡瓦顶随桥拱」——
+  //   檐口沿拱线走、正脊随拱抬起、屋面铺真瓦垄 + 檐口瓦当/滴水 + 两端起翘 + 山花博风。
+  // 屋面用 patch() 生成，和殿堂顶同一套瓦垄/剪边/面颗粒口径，
+  // 所以 320 档近看是一道道瓦垄、8 档远看是一整片瓦色，不会再读成灰蓝塑料篷布。
+  // 参数：x0/x1 屋面沿桥轴向的覆盖范围（可超出端柱）、zE 檐口半宽（到屋脊线）、
+  //      yE(u) 檐口标高（u∈[0,1] 沿桥轴，含拱形）、rise 脊比檐口高、up 端部起翘。
+  function bridgeRoof(mb, o) {
+    const x0 = o.x0, x1 = o.x1, L = x1 - x0;
+    if (!(L > 0.4) || !(o.zE > 0.2)) return;
+    const zE = o.zE;
+    const rise = o.rise == null ? zE * 0.42 : o.rise;
+    const up = o.up == null ? 0.34 : o.up;
+    const tag = o.tag || '廊顶';
+    const yb = typeof o.yE === 'function' ? o.yE : () => (o.yb || 0);
+    TRIM = o.trim || null;
+    // 端部起翘：两端各 30% 长度内二次抬升，像翼角一样把檐口挑起来
+    const lift = (u) => up * Math.pow(GF.clamp((Math.abs(u * 2 - 1) - 0.7) / 0.3, 0, 1), 2);
+    const eaveY = (u) => yb(u) + lift(u);
+    // 瓦垄按 0.33 m 一垄（与殿堂顶同垄距），坡度方向按 0.22 m/行细分
+    const ribs = Math.max(8, Math.round(L / 0.33));
+    const nv = GF.clamp(Math.round(Math.hypot(rise, zE) / 0.22), 4, 24);
+    // 举折：檐口一段缓、近脊一段陡，不是一条直线斜板
+    const liftV = (v) => rise * (0.6 * v + 0.4 * v * v);
+    const slope = (sign) => (u, v) => [x0 + L * u, eaveY(u) + liftV(v), sign * zE * (1 - v)];
+
+    patch(mb, ribs, nv, slope(1), o.tile, o.tileB || o.tile, tag + '·前坡');
+    patch(mb, ribs, nv, slope(-1), o.tile, o.tileB || o.tile, tag + '·后坡');
+    rafterBandUV(mb, slope(1), o, tag + '·前檐椽');
+    rafterBandUV(mb, slope(-1), o, tag + '·后檐椽');
+
+    // 檐檩：檐口下一根顺拱的檩条，把 0.75 m 的出檐托住；只在檐椽档以上做
+    if (GF.detailLevel() >= 2) {
+      const nP = Math.max(8, Math.round(L / 0.22));
+      for (const sign of [-1, 1]) {
+        const pts = [];
+        for (let i = 0; i <= nP; i++) {
+          const u = i / nP;
+          pts.push([x0 + L * u, eaveY(u) - 0.16, sign * (zE - 0.18)]);
+        }
+        ribbon(mb, pts, 0, 0.16, 0.15, 'woodDark', tag + '·檐檩', 0);
+      }
+    }
+
+    // 檐口：连檐 + 瓦口 + 瓦当 + 滴水（与殿堂同一套件，瓦当每垄一枚）
+    const eaveOpt = { tile: o.tile, tileEnd: o.tileEnd || o.tile, tag: tag + '·檐口' };
+    addEaveTiles(mb, eaveSamples((t) => [x0 + L * t, eaveY(t), zE], L), eaveOpt);
+    addEaveTiles(mb, eaveSamples((t) => [x0 + L * t, eaveY(t), -zE], L), eaveOpt);
+
+    // 正脊：沿拱线一次成型（脊座 + 脊帽三道线脚），两端加翘头，避免端头平切
+    const RP = [];
+    const nr = Math.max(8, Math.round(L / 0.22));
+    for (let i = 0; i <= nr; i++) {
+      const u = i / nr;
+      RP.push([x0 + L * u, eaveY(u) + rise + 0.03, 0]);
+    }
+    const RD = o.ridgeMat || o.tileB || o.tile;
+    ribbon(mb, RP, 0, 0.30, 0.22, RD, tag + '·正脊', 0);
+    // 脊帽出唇：比脊筒宽 4 cm 的一道薄板，正脊才有一道「压顶线」而不是一根方木
+    ribbon(mb, RP, 0.10, 0.36, 0.06, RD, tag + '·脊帽', 0);
+    for (const s of [-1, 1]) {
+      const ex = s > 0 ? x1 : x0;
+      const yR = eaveY(s > 0 ? 1 : 0) + rise;
+      // 脊端起翘：钝头小翘，不做成细长尖角（尖角在小图里像插了根针）
+      mb.taper(ex + s * 0.03, 0, 0.36, 0.30, 0.28, 0.24, yR + 0.02, yR + 0.18, RD, tag + '·脊端');
+      mb.taper(ex + s * 0.12, 0, 0.26, 0.22, 0.13, 0.12, yR + 0.16, yR + 0.34, RD, tag + '·脊端');
+    }
+
+    // 两端山面：木板山花（行带网格，不出现 0.5 m 以上大三角）+ 博风板 + 悬鱼
+    for (const s of [-1, 1]) {
+      const ue = s > 0 ? 1 : 0;
+      const ex = s > 0 ? x1 : x0;
+      const yE0 = eaveY(ue);
+      const outline = gablePanel(mb, {
+        apex: [ex, yE0 + rise, 0],
+        yFloor: yE0,
+        edgeL: Math.hypot(rise, zE),
+        fwd: (v) => slope(1)(ue, v),
+        bwd: (v) => slope(-1)(ue, v),
+        mat: o.gableMat || 'wood',
+        tag: tag + '·山花'
+      });
+      ribbon(mb, outline, 0, 0.12, 0.2, 'woodDark', tag + '·博风', 0);
+      addXuanYu(mb, ex, 0, yE0 + rise * 0.86, tag);
+    }
+    TRIM = null;
+  }
+
   function withDefaults(o) {
     return Object.assign({}, ROOF_DEF, o || {});
   }
@@ -1223,6 +1312,7 @@
       TRIM = null;
     },
     roll: rollRoof,
+    bridge: bridgeRoof,
     lu: luRoof,
     cross: crossRoof
   };

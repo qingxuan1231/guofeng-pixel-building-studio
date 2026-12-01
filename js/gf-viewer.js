@@ -299,6 +299,8 @@
       yaw: 45, pitch: 30, zoom: 2, persp: 0,
       ppm: 8, span: 20, centerY: 0, palette: 'qingya', blockPx: 0,
       bx: 10, by: 5, bz: 10,
+      // 屏幕平移：单位是「半视宽的倍数」，1 = 画面整宽
+      panX: 0, panY: 0,
       fit: { x0: -10, x1: 10, y0: 0, y1: 10, z0: -10, z1: 10 },
       running: false, raf: 0, dirty: true,
       w: 1, h: 1, rtW: 1, rtH: 1,
@@ -346,6 +348,11 @@
       const target = _target.set(0, S.centerY, 0);
       const d = dirVec(S.yaw, S.pitch);
       const e = fitExtent();
+      // 平移：沿相机右/上方向把「看哪里」挪开，画面就整体平移（相机不动、目标点动）
+      const shiftTarget = (halfW, halfH) => {
+        if (!S.panX && !S.panY) return;
+        target.addScaledVector(_right, S.panX * halfW).addScaledVector(_upc, S.panY * halfH);
+      };
       const view = 1.06 * (2 / Math.max(0.2, S.zoom)); // zoom=2 → 1.06 倍余量正好装下
       const aspect = S.w / S.h;
       const usePersp = S.persp > 0.001;
@@ -355,6 +362,7 @@
         const dist = (halfV / Math.tan((fov * Math.PI) / 360)) * 1.02;
         // 近远裁面贴着包围球收紧：原来 0.1 / 10000 把 24 位深度的精度几乎全浪费，
         // 城里大量同高共面的贴面（城内地面 / 地板 / 街道）会深度打架，看到的就是闪烁
+        shiftTarget(halfV * aspect, halfV);
         const R = Math.sqrt(S.bx * S.bx + S.by * S.by + S.bz * S.bz);
         persp.near = Math.max(0.5, dist - R * 1.6);
         persp.far = dist + R * 1.6 + 10;
@@ -366,6 +374,7 @@
         return persp;
       }
       const half = Math.max(e.v, e.u / aspect) * view;
+      shiftTarget(half * aspect, half);
       ortho.left = -half * aspect; ortho.right = half * aspect;
       ortho.top = half; ortho.bottom = -half;
       {
@@ -513,6 +522,7 @@
       setYaw(v) { S.yaw = v; request(); },
       setPitch(v) { S.pitch = Math.max(4, Math.min(88, v)); request(); },
       setZoom(v) { S.zoom = Math.max(0.3, Math.min(10, v)); ensureRT(); request(); },
+      setPan(x, y) { S.panX = x || 0; S.panY = y || 0; request(); },
       setPersp(v) { S.persp = Math.max(0, Math.min(1, v)); request(); },
       setPpm(v) { S.ppm = Math.max(1, v); S.blockPx = 0; ensureRT(); request(); },
       setBlock(px) { S.blockPx = Math.max(0, px); ensureRT(); request(); },
