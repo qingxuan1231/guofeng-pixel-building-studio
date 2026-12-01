@@ -176,7 +176,12 @@
     if (!T) throw new Error('Three.js 未加载');
     T.ColorManagement.enabled = false;
 
-    const renderer = new T.WebGLRenderer({ canvas: canvasEl, antialias: false, alpha: false, logarithmicDepthBuffer: true });
+    // 深度缓冲用普通透视/正交深度，不要开 logarithmicDepthBuffer：
+    // 本机 Chrome/WebGL2 下网格材质走的是「顶点里改写 gl_Position.z」那条降级路径，
+    // 171m 见方的地块三角形插值出来的深度会明显失真，把只抬高 8cm 的路面/铺装整条吞掉
+    // （俯角越小、相机越远越严重，透视 4% 时街巷全消失）。普通深度 + 贴紧包围球的
+    // near/far（见 look()）已经够 24 位精度分开这些贴面。
+    const renderer = new T.WebGLRenderer({ canvas: canvasEl, antialias: false, alpha: false, logarithmicDepthBuffer: false });
     renderer.setPixelRatio(1);
     renderer.outputColorSpace = T.LinearSRGBColorSpace;
 
@@ -223,9 +228,8 @@
         'varying float vLayer;',
         'void main() {',
         '  #include <logdepthbuf_fragment>',
-        '  #if defined(USE_LOGDEPTHBUF) && defined(USE_LOGDEPTHBUF_EXT)',
-        '  gl_FragDepthEXT += vLayer * 5e-7;',
-        '  #endif',
+        '  // 不再往 gl_FragDepth 塞偏置：本工程走的是普通透视/正交深度，24 位精度足够分开',
+        '  // 8cm 级的贴面（路面在 y=0.10、城内地面在 y=0.02），偏置反而会把路面推到地块后面。',
         '  vec3 c = vCol;',
         '  vec3 n = vNrm;',
         '  int pat = int(vPat + 0.5);',
