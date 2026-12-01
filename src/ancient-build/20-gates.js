@@ -55,102 +55,132 @@
     const W = o.W, D = o.D, wallH = o.wallH;
     const gateW = o.gateW, gateH = o.gateH;
     const closed = o.closed !== false;
-    // 城台：下部石脚 → 砖身 → 压顶条石，三层收分更接近真实城墙
-    mb.box(-W / 2 - 0.25, -gateW / 2 - 0.1, 0, 0.9, -D / 2 - 1.4, D / 2 + 1.4, 'stone', '城台石脚');
-    mb.box(gateW / 2 + 0.1, W / 2 + 0.25, 0, 0.9, -D / 2 - 1.4, D / 2 + 1.4, 'stone', '城台石脚');
-    mb.box(-W / 2, W / 2, 0.9, wallH - 0.22, -D / 2 - 1.2, D / 2 + 1.2, 'brick', '城台');
+    // 城台：下部石脚 → 砖身 → 压顶条石，三层收分更接近真实城墙。
+    // 关键：砖身绝不能整面实心（会把门洞糊死），左右两段实砌 + 门洞区间按拱券列柱剖分。
+    const gp = 0.24; // 门洞外缘让宽：让拱券列柱与左右墙身搭接，洞缘不见腋缝
+    mb.box(-W / 2 - 0.25, -gateW / 2 - 0.02, 0, 0.9, -D / 2 - 1.4, D / 2 + 1.4, 'stone', '城台石脚');
+    mb.box(gateW / 2 + 0.02, W / 2 + 0.25, 0, 0.9, -D / 2 - 1.4, D / 2 + 1.4, 'stone', '城台石脚');
+    // 城台砖身：左右实砌（门洞区外）
+    mb.box(-W / 2, -gateW / 2 - gp, 0.9, wallH - 0.22, -D / 2 - 1.2, D / 2 + 1.2, 'brick', '城台');
+    mb.box(gateW / 2 + gp, W / 2, 0.9, wallH - 0.22, -D / 2 - 1.2, D / 2 + 1.2, 'brick', '城台');
     mb.box(-W / 2 - 0.18, W / 2 + 0.18, wallH - 0.22, wallH, -D / 2 - 1.32, D / 2 + 1.32, 'stoneB', '城台压顶');
     // 城台顶面铺装：0.06 厚的一层石面，压住压顶与垛脚共面的地方（否则斜看会出现一层“花”的矩形）
     mb.box(-W / 2 - 0.15, W / 2 + 0.15, wallH, wallH + 0.06, -D / 2 - 1.29, D / 2 + 1.29, 'slab', '城台铺装');
-    // 城台砖缝：横向皮条线，让大面青砖不至于糊成一整块
+    // 城台砖缝：横向皮条只画在左右实心段，拱券区间让给券内膛
     for (let y = 1.5; y < wallH - 0.45; y += 0.85) {
-      mb.box(-W / 2 + 0.1, W / 2 - 0.1, y, y + 0.045, D / 2 + 1.16, D / 2 + 1.24, 'brickB', '城台砖缝');
-      mb.box(-W / 2 + 0.1, W / 2 - 0.1, y, y + 0.045, -D / 2 - 1.24, -D / 2 - 1.16, 'brickB', '城台砖缝');
+      for (const fz of [D / 2 + 1.16, -(D / 2 + 1.24)]) {
+        mb.box(-W / 2 + 0.1, -gateW / 2 - gp + 0.02, y, y + 0.045, fz, fz + 0.08, 'brickB', '城台砖缝');
+        mb.box(gateW / 2 + gp - 0.02, W / 2 - 0.1, y, y + 0.045, fz, fz + 0.08, 'brickB', '城台砖缝');
+      }
     }
-    // 城门洞：用列柱式挖洞
-    const nx = 14;
-    for (let i = 0; i < nx; i++) {
-      const x0 = -W / 2 + (W * i) / nx;
-      const x1 = -W / 2 + (W * (i + 1)) / nx;
-      // 计算该列拱高
+    // 城门洞：真券形列柱挖洞 —— 拱线以下不砌砖、门洞真正镂空。
+    // 拱顶中心取门洞高 gateH，向两侧经圆弧平滑落至券脚（约洞高 1/3 处起拱）。
+    // 旧版公式把中心压成最低（gateH-0.45*w）、两侧反而最高（gateH），画出来是“倒扣碗”的反拱；新版修正为半椭圆。
+    const foot = gateH * 0.34; // 券脚（起拱点）高度，约洞高 1/3
+    const nSeg = Math.max(10, Math.round(gateW * 3)); // 拱券纵向细分，保证券线平滑不显大阶梯
+    for (let i = 0; i < nSeg; i++) {
+      const x0 = -gateW / 2 + (gateW * i) / nSeg;
+      const x1 = -gateW / 2 + (gateW * (i + 1)) / nSeg;
       const cxm = (x0 + x1) / 2;
-      let hTop = wallH;
-      if (Math.abs(cxm) < gateW / 2 + 0.2) {
-        const t = Math.min(1, Math.abs(cxm) / (gateW / 2));
-        hTop = gateH - Math.sqrt(Math.max(0, 1 - t * t)) * (gateW / 2) * 0.9;
-      }
-      if (hTop > 0.3) {
-        mb.box(x0, x1, hTop, wallH, -D / 2 - 1.2, D / 2 + 1.2, 'brick', '城台');
-      }
+      const t = Math.min(1, Math.abs(cxm) / (gateW / 2));
+      const arch = Math.sqrt(Math.max(0, 1 - t * t)); // 中心=1 → 券脚=0
+      const hTop = Math.max(0.9, foot + arch * (gateH - foot));
+      if (hTop < wallH - 0.26) mb.box(x0, x1, hTop, wallH - 0.22, -D / 2 - 1.2, D / 2 + 1.2, 'brick', '城台');
     }
     // 门洞内衬：只给洞壁与券顶，洞底通地、前后贯通，绝不拿一个实心暗盒把洞填死
     {
       const zf0 = -D / 2 - 1.18, zf1 = D / 2 + 1.18;
       const wallT = 0.09;
       for (const s of [-1, 1]) {
-        // 两侧洞壁：贴着列柱挖出来的洞口，竖直到底
-        mb.box(s * gateW / 2 - wallT, s * gateW / 2 + wallT, 0, gateH * 0.98, zf0, zf1, 'brickB', '门洞·侧壁');
+        // 两侧洞壁：贴着列柱挖出来的洞口，竖直起到券脚（起拱点）为止
+        mb.box(s * gateW / 2 - wallT, s * gateW / 2 + wallT, 0, foot, zf0, zf1, 'brickB', '门洞·侧壁');
       }
-      // 券顶内弧：沿起拱线以上半圆分段铺一圈弧面（内衬，不是实心）
-      const R2 = gateW / 2 + 0.04, cy2 = gateH * 0.4;
-      const segs = 10;
+      // 券顶内弧：按与挖洞完全相同的半椭圆（横半轴 gateW/2、竖半轴 gateH-foot）分段铺一圈弧面，贴合拱形
+      const R2 = gateW / 2, b2 = gateH - foot;
+      const segs = 12;
       for (let k = 0; k < segs; k++) {
-        const a0 = Math.PI * (0.04 + 0.92 * k / segs), a1 = Math.PI * (0.04 + 0.92 * (k + 1) / segs);
-        const p0 = [Math.cos(a0) * R2, cy2 + Math.sin(a0) * R2 * 0.82];
-        const p1 = [Math.cos(a1) * R2, cy2 + Math.sin(a1) * R2 * 0.82];
+        const a0 = Math.PI * k / segs, a1 = Math.PI * (k + 1) / segs;
+        const p0 = [Math.cos(a0) * R2, foot + Math.sin(a0) * b2];
+        const p1 = [Math.cos(a1) * R2, foot + Math.sin(a1) * b2];
         mb.quad([p0[0], p0[1], zf0], [p1[0], p1[1], zf0], [p1[0], p1[1], zf1], [p0[0], p0[1], zf1], 'brickB', '门洞·券顶');
         mb.quad([p0[0], p0[1], zf1], [p1[0], p1[1], zf1], [p1[0], p1[1], zf0], [p0[0], p0[1], zf0], 'brickB', '门洞·券顶');
       }
+      // 券脚带：起拱线处一圈横带，既收住券面又和直壁出层次。
+      // 关键：z 范围只能缩在门扇平面之后（doorZ=±(D/2+0.6)），若横贯全洞深，其正面
+      // 会比退进洞内的门扇更靠近相机，把门扇腰部遮成灰带。
+      const bandZ = D / 2 + 0.6;
+      mb.box(-gateW / 2 - 0.02, gateW / 2 + 0.02, foot, foot + 0.12, -bandZ, bandZ, 'brickB', '门洞·券脚带');
       // 洞底石板：只铺 0.06 厚一层，路面还是通的
       mb.box(-gateW / 2, gateW / 2, 0, 0.06, zf0, zf1, 'slab', '门洞·石道');
     }
-    // 券脸石：沿门洞拱圈排一圈石券，两面对称
-    const archR = gateW / 2 + 0.12;
-    const archCy = gateH * 0.4;
+    // 券脸石：沿门洞拱圈排一圈石券（与券形同椭圆、略外放 0.1），两面对称。
+    // 关键：石块下沿不得探入券线以下（门扇顶=券线下 0.12m），否则 z 前脸（比门扇靠相机）
+    // 会把门扇顶部压掉；券脸石只作拱圈外缘的凸出环带，下沿贴券线、上沿外挑。
+    const archR = gateW / 2 + 0.1;
+    const archCy = foot, archB = gateH - foot;
     for (const sz of [-1, 1]) {
       const zf = sz * (D / 2 + 1.2);
-      for (let k = 0; k <= 9; k++) {
-        const a = Math.PI * (0.06 + 0.88 * k / 9);
-        const px = Math.cos(a) * archR, py = archCy + Math.sin(a) * archR * 0.78;
-        mb.boxC(px, zf + sz * 0.17, 0.3, 0.16, py - 0.18, py + 0.18, 'stoneB', '券脸石');
+      for (let k = 0; k <= 12; k++) {
+        const a = Math.PI * (0.06 + 0.88 * k / 12);
+        const px = Math.cos(a) * archR, py = archCy + Math.sin(a) * archB;
+        mb.boxC(px, zf + sz * 0.08, 0.3, 0.14, py + 0.12, py + 0.42, 'stoneB', '券脸石');
       }
-      // 券脚（起拱石）
-      mb.boxC(-archR, zf + sz * 0.17, 0.36, 0.18, archCy - 0.6, archCy - 0.1, 'stone', '券脚');
-      mb.boxC(archR, zf + sz * 0.17, 0.36, 0.18, archCy - 0.6, archCy - 0.1, 'stone', '券脚');
+      // 券脚（起拱石）：垫在起拱线下方，与券形收口
+      mb.boxC(-archR, zf + sz * 0.17, 0.36, 0.18, archCy - 0.3, archCy + 0.14, 'stone', '券脚');
+      mb.boxC(archR, zf + sz * 0.17, 0.36, 0.18, archCy - 0.3, archCy + 0.14, 'stone', '券脚');
     }
+    // 城门板：两扇实木门 + 门框 + 门钉。券门门顶随券线收成拱形——中部近贴拱顶、
+    // 两侧顺券自然收低，只在拱顶下方留一道券内膛，门扇占满券洞，不再只有"底下一小截"
+    // closed=false（花园城关等复用场景）时不装门扇，只保留通行的券洞
     if (closed) {
-      // 城门板：两扇实木门 + 门框 + 门钉（钉距按门扇实际尺寸排，转视角不再糊成栅格）
+      const archAt = (x) => {
+        const t = Math.min(1, Math.abs(x) / (gateW / 2));
+        return foot + Math.sqrt(Math.max(0, 1 - t * t)) * (gateH - foot);
+      };
+      const leafGap = 0.03, leafEdge = gateW / 2 - 0.06;
       for (const sz of [-1, 1]) {
         // 门扇退进洞内 0.35m：外看是一段有深度的门洞，不是一个贴在墙面上的门皮
         const z = sz * (D / 2 + 0.85);
         const zt = z + sz * 0.1;
-        // 门框：抱框 + 上槛
-        mb.box(-gateW / 2 - 0.06, -gateW / 2 + 0.06, 0.1, gateH * 0.8, z, zt, 'woodDark', '门框');
-        mb.box(gateW / 2 - 0.06, gateW / 2 + 0.06, 0.1, gateH * 0.8, z, zt, 'woodDark', '门框');
-        mb.box(-gateW / 2 - 0.1, gateW / 2 + 0.1, gateH * 0.76, gateH * 0.82, z, zt, 'woodDark', '门上槛');
-        // 两扇门板
-        mb.box(-gateW / 2 + 0.06, -0.03, 0.1, gateH * 0.76, z, zt, 'zhu', '城门');
-        mb.box(0.03, gateW / 2 - 0.06, 0.1, gateH * 0.76, z, zt, 'zhu', '城门');
+        // 门框：左右抱框贴着券线收顶，贯通门扇全高
+        for (const sx of [-1, 1]) {
+          const bx = sx * leafEdge;
+          const hf = archAt(bx) - 0.08;
+          if (hf > 0.3) mb.box(bx - 0.06, bx + 0.06, 0.1, hf, z, zt, 'woodDark', '门框');
+        }
+        // 两扇门板：逐列沿券线收拱顶，中间留门缝
+        for (const sx of [-1, 1]) {
+          const u0 = sx < 0 ? -leafEdge : leafGap;
+          const u1 = sx < 0 ? -leafGap : leafEdge;
+          for (let k = 0; k < 4; k++) {
+            const a0 = u0 + (u1 - u0) * k / 4, a1 = u0 + (u1 - u0) * (k + 1) / 4;
+            const ht = archAt((a0 + a1) / 2) - 0.12;
+            if (ht > 0.18) mb.box(a0, a1, 0.1, ht, z, zt, 'zhu', '城门');
+          }
+        }
         // 中缝
-        mb.box(-0.03, 0.03, 0.1, gateH * 0.76, z, z + sz * 0.12, 'woodDark', '门缝');
-        // 门钉：每扇 3 列 4 行，钉径按门宽比例给足，避免亚像素糊成网格
-        const leafW = gateW / 2 - 0.14;
-        const studR = 0.055;
+        mb.box(-leafGap, leafGap, 0.1, archAt(0) - 0.4, z, z + sz * 0.12, 'woodDark', '门缝');
+        // 门钉：行列数与钉径按门扇实际尺寸自适应，钉域不超出该列券线
+        const leafW = leafEdge - leafGap;                              // 半扇净宽
+        const studR = Math.max(0.05, Math.min(0.065, leafW * 0.05));  // 钉径随门宽
+        const cols = Math.max(3, Math.round((leafW - 0.2) / 0.4));
+        const midH = archAt(leafW * 0.55) - 0.5;
+        const rows = Math.max(4, Math.round((midH - 1.1) / 0.32));
         for (const s of [-1, 1]) {
           const uc = s * (gateW / 4);
-          for (let c = 0; c < 4; c++) {
-            for (let rr = 0; rr < 6; rr++) {
-              const u = uc + (c - 1.5) * (leafW / 4.6);
-              const v = 0.45 + rr * (gateH * 0.76 - 0.9) / 5;
-              mb.boxC(u, z + sz * 0.05, studR * 2, studR * 1.2, v, v + studR * 2, 'gold', '门钉');
+          for (let c = 0; c < cols; c++) {
+            for (let rr = 0; rr < rows; rr++) {
+              const u = uc + (c - (cols - 1) / 2) * ((leafW - 0.22) / cols);
+              const v = 0.72 + rr * ((midH - 1.3) / (rows - 1));
+              if (v < archAt(u) - 0.22) mb.boxC(u, z + sz * 0.05, studR * 2, studR * 1.4, v, v + studR * 2, 'gold', '门钉');
             }
           }
-          // 铺首衔环
-          const hy = gateH * 0.42;
-          mb.boxC(uc, z + sz * 0.06, 0.26, 0.26, hy - 0.12, hy + 0.12, 'gold', '铺首');
+          // 铺首衔环：落在门板中线略上
+          const hy = 0.72 + (midH - 1.3) * 0.55;
+          if (hy < archAt(uc) - 0.3) mb.boxC(uc, z + sz * 0.06, 0.26, 0.26, hy - 0.12, hy + 0.12, 'gold', '铺首');
         }
         // 门槛
-        mb.box(-gateW / 2, gateW / 2, 0.02, 0.16, z - 0.02, z + sz * 0.22, 'stone', '门槛');
+        mb.box(-leafEdge, leafEdge, 0.02, 0.16, z - 0.02, z + sz * 0.22, 'stone', '门槛');
       }
     }
     // 城垛 + 垛上望孔
