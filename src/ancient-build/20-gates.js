@@ -57,35 +57,34 @@
     const closed = o.closed !== false;
     // 城台：下部石脚 → 砖身 → 压顶条石，三层收分更接近真实城墙。
     // 关键：砖身绝不能整面实心（会把门洞糊死），左右两段实砌 + 门洞区间按拱券列柱剖分。
-    const gp = 0.24; // 门洞外缘让宽：让拱券列柱与左右墙身搭接，洞缘不见腋缝
+    const gp = 0.24; // 门洞外缘让宽：券洞列柱与墙身衔接（砖缝/券脸石避让用）
     mb.box(-W / 2 - 0.25, -gateW / 2 - 0.02, 0, 0.9, -D / 2 - 1.4, D / 2 + 1.4, 'stone', '城台石脚');
     mb.box(gateW / 2 + 0.02, W / 2 + 0.25, 0, 0.9, -D / 2 - 1.4, D / 2 + 1.4, 'stone', '城台石脚');
-    // 城台砖身：左右实砌（门洞区外）
-    mb.box(-W / 2, -gateW / 2 - gp, 0.9, wallH - 0.22, -D / 2 - 1.2, D / 2 + 1.2, 'brick', '城台');
-    mb.box(gateW / 2 + gp, W / 2, 0.9, wallH - 0.22, -D / 2 - 1.2, D / 2 + 1.2, 'brick', '城台');
+    // 城台砖身：整宽逐列剖分。门洞外全实砌（0.9 起）、门洞内拱线以下不砌（真正镂空）。
+    // 洞缘与实墙无缝相接——原先左右实砌止于 ±(gateW/2+gp)、券洞剖分只从 ±gateW/2 起，
+    // 中间留出 0.24m 竖向贯穿缝（前后可见、直到二层地板），此处统一整宽剖分彻底消除。
     mb.box(-W / 2 - 0.18, W / 2 + 0.18, wallH - 0.22, wallH, -D / 2 - 1.32, D / 2 + 1.32, 'stoneB', '城台压顶');
+    const foot = gateH * 0.34; // 券脚（起拱点）高度，约洞高 1/3
+    const nSegW = Math.max(30, Math.round(W * 3)); // 整宽细分，券线平滑不显大阶梯
+    for (let i = 0; i < nSegW; i++) {
+      const x0 = -W / 2 + (W * i) / nSegW;
+      const x1 = -W / 2 + (W * (i + 1)) / nSegW;
+      const cxm = (x0 + x1) / 2;
+      const tRaw = Math.abs(cxm) / (gateW / 2);
+      // 门洞内：按拱线以下不砌（中心起拱到洞顶、两侧降至券脚）；门洞外：石脚顶 0.9 起全实砌。
+      // 关键：门外 arch=0 时 hB 必须回 0.9，绝不能取 max(0.9,foot)——foot≈1.5>0.9，
+      // 那样 0.9~foot 整横段砖身缺失，从踢脚线（石脚顶）上方横贯空一大块。
+      const hB = tRaw < 1 ? Math.max(0.9, foot + Math.sqrt(Math.max(0, 1 - tRaw * tRaw)) * (gateH - foot)) : 0.9;
+      if (hB < wallH - 0.26) mb.box(x0, x1, hB, wallH - 0.22, -D / 2 - 1.2, D / 2 + 1.2, 'brick', '城台');
+    }
     // 城台顶面铺装：0.06 厚的一层石面，压住压顶与垛脚共面的地方（否则斜看会出现一层“花”的矩形）
     mb.box(-W / 2 - 0.15, W / 2 + 0.15, wallH, wallH + 0.06, -D / 2 - 1.29, D / 2 + 1.29, 'slab', '城台铺装');
-    // 城台砖缝：横向皮条只画在左右实心段，拱券区间让给券内膛
+    // 城台砖缝：横向皮条只画在左右实心段（门洞区间+券洞外侧让给券内膛）
     for (let y = 1.5; y < wallH - 0.45; y += 0.85) {
       for (const fz of [D / 2 + 1.16, -(D / 2 + 1.24)]) {
         mb.box(-W / 2 + 0.1, -gateW / 2 - gp + 0.02, y, y + 0.045, fz, fz + 0.08, 'brickB', '城台砖缝');
         mb.box(gateW / 2 + gp - 0.02, W / 2 - 0.1, y, y + 0.045, fz, fz + 0.08, 'brickB', '城台砖缝');
       }
-    }
-    // 城门洞：真券形列柱挖洞 —— 拱线以下不砌砖、门洞真正镂空。
-    // 拱顶中心取门洞高 gateH，向两侧经圆弧平滑落至券脚（约洞高 1/3 处起拱）。
-    // 旧版公式把中心压成最低（gateH-0.45*w）、两侧反而最高（gateH），画出来是“倒扣碗”的反拱；新版修正为半椭圆。
-    const foot = gateH * 0.34; // 券脚（起拱点）高度，约洞高 1/3
-    const nSeg = Math.max(10, Math.round(gateW * 3)); // 拱券纵向细分，保证券线平滑不显大阶梯
-    for (let i = 0; i < nSeg; i++) {
-      const x0 = -gateW / 2 + (gateW * i) / nSeg;
-      const x1 = -gateW / 2 + (gateW * (i + 1)) / nSeg;
-      const cxm = (x0 + x1) / 2;
-      const t = Math.min(1, Math.abs(cxm) / (gateW / 2));
-      const arch = Math.sqrt(Math.max(0, 1 - t * t)); // 中心=1 → 券脚=0
-      const hTop = Math.max(0.9, foot + arch * (gateH - foot));
-      if (hTop < wallH - 0.26) mb.box(x0, x1, hTop, wallH - 0.22, -D / 2 - 1.2, D / 2 + 1.2, 'brick', '城台');
     }
     // 门洞内衬：只给洞壁与券顶，洞底通地、前后贯通，绝不拿一个实心暗盒把洞填死
     {
