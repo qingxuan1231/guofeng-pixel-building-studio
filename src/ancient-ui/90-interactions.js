@@ -65,6 +65,13 @@
         setStat('拖动：' + compLabel(it.k) + '（松手落位）');
         return;
       }
+      // 点画面空白处 = 不选中任何组件：和「只认物件剪影」的拾取配套，
+      // 否则点空处没反应、选中那件一直挂着，看起来就像点空了还选中
+      if (state.barMode === 'env' && !state.moveMode && state.selItem != null) {
+        state.selItem = null;
+        paintCompPanel();
+        draw();
+      }
     }
     if (state.barMode === 'env' && state.moveMode && e.button === 0 && !e.shiftKey) {
       const hit = pickMove(e.clientX, e.clientY);

@@ -127,6 +127,174 @@
     setStat('已落位：' + compLabel(k) + '（共 ' + (autoCount() + env.items.length) + ' 件）· 拖动可移位，面板可调高度 / 旋转');
   }
 
+  // 组件在合并网格里的定位键：预设件是 'auto<i>'，自由件是 'item<i>'（见 environment() 的 renderEntry）
+  function itemMeshKey(i) {
+    const n = autoCount();
+    return i < n ? 'auto' + i : 'item' + (i - n);
+  }
+  // 这一件在世界里的真实包围盒（取自合并网格里它自己的三角区间）。
+  // 拾取改成「点在它投影轮廓里才算点中」，不再靠画面上一个看不见的锚点 + 固定半径，
+  // 所以鼠标离开物件就不会选中它。
+  function itemBox(key) {
+    const m = state.mesh;
+    if (!m || !m.pos || !m._mo) return null;
+    m._boxCache = m._boxCache || {};
+    if (key in m._boxCache) return m._boxCache[key];
+    const r = m._mo[key];
+    if (!r) { m._boxCache[key] = null; return null; }
+    const pos = m.pos;
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (let t = r[0]; t < r[1]; t++) {
+      const o = t * 9;
+      for (let v = 0; v < 3; v++) {
+        const px = pos[o + v * 3], py = pos[o + v * 3 + 1], pz = pos[o + v * 3 + 2];
+        if (px < x0) x0 = px; if (px > x1) x1 = px;
+        if (py < y0) y0 = py; if (py > y1) y1 = py;
+        if (pz < z0) z0 = pz; if (pz > z1) z1 = pz;
+      }
+    }
+    const bb = isFinite(x0) ? { x0, x1, y0, y1, z0, z1 } : null;
+    m._boxCache[key] = bb;
+    return bb;
+  }
+  // 世界包围盒 → 屏幕轮廓（底面四角 + 顶面四角），和单体拾取同一套算法
+  function boxPoly(bb, f) {
+    const ppm = f.map.ppm;
+    const corners = [[bb.x0, bb.z0], [bb.x1, bb.z0], [bb.x1, bb.z1], [bb.x0, bb.z1]];
+    const bottom = corners.map(([x, z]) => { const q = projWorld(x, z); return { x: q.fx, y: q.fy }; });
+    const topY = Math.max(0.25, bb.y1);
+    const top = corners.map(([x, z]) => { const q = projWorld(x, z); return { x: q.fx, y: q.fy - topY * ppm }; });
+    return bottom.concat(top.slice().reverse());
+  }
+  function polyArea(poly) {
+    let a = 0;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) a += poly[j].x * poly[i].y - poly[i].x * poly[j].y;
+    return Math.abs(a) / 2;
+  }
+  // ---- 精确拾取：把每件组件的三角面按当前相机投影画成一张「编号图」，
+  // 点哪个像素就选中「画在那个像素上的那件」，和画面上看到的重合。
+  // 包围盒 / 凸包都只是近似的剪影，树冠、幡、石灯的包围盒里有大片空气，
+  // 点那点空气也会中——所以改成按真实三角面覆盖判定。
+  // 图挂在 mesh 对象上（重建就是新 mesh，缓存自然失效），第一次点击时才画，拖滑条不受影响。
+  const PICK_MAX = 640;
+  function pickMask() {
+    const m = state.mesh, f = state.frame;
+    if (!m || !m.pos || !m._mo || !f || !f.map) return null;
+    const mp = f.map;
+    // 投影一改（转角度 / 滚轮缩放 / 拖滑条），这张图就作废。
+    // 之前只按网格缓存，转完视角再用旧图，就会出现「点物体中心不中、点它原来的位置反而中」。
+    const sig = [f.w, f.h, mp.ppm, mp.ox, mp.oy, mp.right[0], mp.right[2],
+      mp.up[0], mp.up[1], mp.up[2], mp.persp || 0, mp.camD || 0, m.triCount, m.geoV || 0].join('~');
+    if (m._pick && m._pick.sig === sig) return m._pick;
+    const s = Math.min(1, PICK_MAX / Math.max(f.w, f.h));
+    const w = Math.max(4, Math.round(f.w * s)), h = Math.max(4, Math.round(f.h * s));
+    const ppm = mp.ppm * s, ox = mp.ox * s, oy = mp.oy * s;
+    const view = mp.view || null;
+    const ids = new Int16Array(w * h).fill(-1);
+    const ids2 = new Int16Array(w * h).fill(-1);   // 被挡到一格不剩的组件：退回无遮挡剪影，免得变成死件
+    const zz = new Float32Array(w * h).fill(-Infinity);  // 渲染器里 z 越大越靠前
+    const keys = [];
+    const pos = m.pos;
+    const EPS = 0.55;
+    function raster(r0, r1, id, anyDepth) {
+      for (let t = r0; t < r1; t++) {
+        const o = t * 9;
+        const vx0 = pos[o], vy0 = pos[o + 1], vz0 = pos[o + 2];
+        const vx1 = pos[o + 3], vy1 = pos[o + 4], vz1 = pos[o + 5];
+        const vx2 = pos[o + 6], vy2 = pos[o + 7], vz2 = pos[o + 8];
+        const k0 = perspKAt(mp, vx0, vy0, vz0), k1 = perspKAt(mp, vx1, vy1, vz1), k2 = perspKAt(mp, vx2, vy2, vz2);
+        const A0 = (vx0 * mp.right[0] + vz0 * mp.right[2]) * k0 * ppm + ox;
+        const A1 = -((vx0 * mp.up[0] + vy0 * mp.up[1] + vz0 * mp.up[2]) * k0) * ppm + oy;
+        const B0 = (vx1 * mp.right[0] + vz1 * mp.right[2]) * k1 * ppm + ox;
+        const B1 = -((vx1 * mp.up[0] + vy1 * mp.up[1] + vz1 * mp.up[2]) * k1) * ppm + oy;
+        const C0 = (vx2 * mp.right[0] + vz2 * mp.right[2]) * k2 * ppm + ox;
+        const C1 = -((vx2 * mp.up[0] + vy2 * mp.up[1] + vz2 * mp.up[2]) * k2) * ppm + oy;
+        const x0 = Math.floor(Math.min(A0, B0, C0) - 0.6), x1 = Math.ceil(Math.max(A0, B0, C0) + 0.6);
+        const y0 = Math.floor(Math.min(A1, B1, C1) - 0.6), y1 = Math.ceil(Math.max(A1, B1, C1) + 0.6);
+        if (x1 < 0 || y1 < 0 || x0 > w - 1 || y0 > h - 1) continue;
+        const cx0 = Math.max(0, x0), cx1 = Math.min(w - 1, x1);
+        const cy0 = Math.max(0, y0), cy1 = Math.min(h - 1, y1);
+        const z0 = view ? vx0 * view[0] + vy0 * view[1] + vz0 * view[2] : 0;
+        const z1 = view ? vx1 * view[0] + vy1 * view[1] + vz1 * view[2] : 0;
+        const z2 = view ? vx2 * view[0] + vy2 * view[1] + vz2 * view[2] : 0;
+        const dAvg = (z0 + z1 + z2) / 3;
+        const area = (B0 - A0) * (C1 - A1) - (B1 - A1) * (C0 - A0);
+        if (Math.abs(area) < 1e-9) {
+          const ix = Math.round(A0), iy = Math.round(A1);
+          if (ix >= cx0 && ix <= cx1 && iy >= cy0 && iy <= cy1) {
+            const q = iy * w + ix;
+            if (anyDepth) { if (ids2[q] < 0) ids2[q] = id; }
+            else if (dAvg > zz[q] + 1e-4) { zz[q] = dAvg; ids[q] = id; }
+          }
+          continue;
+        }
+        const sg = area >= 0 ? 1 : -1;
+        const l0 = Math.hypot(C0 - B0, C1 - B1) || 1;
+        const l1 = Math.hypot(A0 - C0, A1 - C1) || 1;
+        const l2 = Math.hypot(B0 - A0, B1 - A1) || 1;
+        for (let y = cy0; y <= cy1; y++) {
+          for (let x = cx0; x <= cx1; x++) {
+            const px = x + 0.5, py = y + 0.5;
+            const w0 = ((C0 - B0) * (py - B1) - (C1 - B1) * (px - B0)) / l0;
+            const w1 = ((A0 - C0) * (py - C1) - (A1 - C1) * (px - C0)) / l1;
+            const w2 = ((B0 - A0) * (py - A1) - (B1 - A1) * (px - A0)) / l2;
+            if (sg * w0 < -EPS || sg * w1 < -EPS || sg * w2 < -EPS) continue;
+            const q = y * w + x;
+            if (anyDepth) { if (ids2[q] < 0) ids2[q] = id; continue; }
+            // 深度按像素在三角形内插值：171m 的大地块面若用平均值比较，会把远端本在前面的树石整片误判为被挡
+            const wl0 = w0 * l0, wl1 = w1 * l1, wl2 = w2 * l2;
+            const wsum = wl0 + wl1 + wl2;
+            const zc = wsum > 1e-9 ? (wl0 * z0 + wl1 * z1 + wl2 * z2) / wsum : dAvg;
+            if (zc > zz[q] + 1e-4) { zz[q] = zc; ids[q] = id; }
+          }
+        }
+      }
+    }
+    const tItem = new Int16Array(m.triCount).fill(-1);
+    const ranges = [];
+    envItems().forEach((it, i) => {
+      const key = itemMeshKey(i);
+      const r = m._mo[key];
+      if (!r) return;
+      ranges.push({ r, id: keys.push(key) - 1 });
+    });
+    for (const g of ranges) for (let t = g.r[0]; t < g.r[1]; t++) tItem[t] = g.id;
+    // 先让非组件的墙面/屋顶/地面占格：它们挡在前面时，后面那件不该被点中
+    for (let t = 0; t < m.triCount; t++) if (tItem[t] < 0) raster(t, t + 1, -1, false);
+    for (const g of ranges) raster(g.r[0], g.r[1], g.id, false);
+    // 被挡到一格不剩的组件：再画一遍不看遮挡，落在空格里，别让它们变成死件
+    const seen = new Uint8Array(keys.length);
+    for (let q = 0; q < ids.length; q++) if (ids[q] >= 0) seen[ids[q]] = 1;
+    for (const g of ranges) if (!seen[g.id]) raster(g.r[0], g.r[1], g.id, true);
+    m._pick = { sig, s, w, h, ids, ids2, keys };
+    return m._pick;
+  }  // 取鼠标落点下面那一件（3×3 邻域兜一点手抖，不外扩）
+  function pickKey(fx, fy) {
+    const pm = pickMask();
+    if (!pm) return null;
+    const mx = Math.floor(fx * pm.s), my = Math.floor(fy * pm.s);
+    const offs = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]];
+    for (const [dx, dy] of offs) {
+      const x = mx + dx, y = my + dy;
+      if (x < 0 || y < 0 || x >= pm.w || y >= pm.h) continue;
+      const id = pm.ids[y * pm.w + x];
+      if (id >= 0) return pm.keys[id];
+    }
+    for (const [dx, dy] of offs) {
+      const x = mx + dx, y = my + dy;
+      if (x < 0 || y < 0 || x >= pm.w || y >= pm.h) continue;
+      const id = pm.ids2[y * pm.w + x];
+      if (id >= 0) return pm.keys[id];
+    }
+    return null;
+  }
+  function itemIndexByKey(key) {
+    if (!key) return -1;
+    const n = autoCount();
+    if (key.slice(0, 4) === 'auto') { const i = +key.slice(4); return i >= 0 && i < n ? i : -1; }
+    if (key.slice(0, 4) === 'item') { const i = +key.slice(4); return i >= 0 ? n + i : -1; }
+    return -1;
+  }
   function pickItem(clientX, clientY) {
     // 建筑编辑模式下画布归建筑段，环境件一概不拾取，免得点空处选中一棵树
     if (state.barMode !== 'env') return -1;
@@ -135,17 +303,21 @@
     const items = envItems();
     if (!items.length) return -1;
     const p = framePt(clientX, clientY);
-    const k = p.rect.width / f.w;
-    const tol = Math.max(16 * k, 22);
-    let best = -1, bestD = 1e9;
+    // 正片：鼠标底下那个像素画的是哪一件，就是哪一件
+    const hit = pickKey(p.fx, p.fy);
+    const hitIdx = itemIndexByKey(hit);
+    if (hitIdx >= 0 && hitIdx < items.length) return hitIdx;
+    // 兜底只给「没有自己的三角区间」的整组构造（水池 / 曲桥）：锚点 + 小半径
+    const ppm = f.map.ppm;
+    let near = -1, bestD = 1e9;
     items.forEach((it, i) => {
+      if (itemBox(itemMeshKey(i))) return;
       const q = projWorld(it.x, it.z);
-      // 拾取锚点抬到物件中上部，与画面上看到的那棵树对得上
-      const cy = q.fy - ((it.y || 0) + 0.85) * f.map.ppm;
+      const cy = q.fy - ((it.y || 0) + 0.85) * ppm;
       const d = Math.hypot(q.fx - p.fx, cy - p.fy);
-      if (d < tol && d < bestD) { bestD = d; best = i; }
+      if (d < 16 * (f.w / p.rect.width) && d < bestD) { bestD = d; near = i; }
     });
-    return best;
+    return near;
   }
 
   function paintSelection() {

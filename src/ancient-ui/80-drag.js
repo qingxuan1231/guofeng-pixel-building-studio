@@ -56,6 +56,52 @@
     }
     return inside;
   }
+  // 「底面四角 + 顶面四角」直接连成环是自交的八边形，射线法在物件中段会误判成外面。
+  // 物件真正的剪影是这 8 个点的凸包，下面按凸包判点。
+  function hullOf(pts) {
+    const s = pts.slice().sort((a, b) => (a.x === b.x ? a.y - b.y : a.x - b.x));
+    const cross = (o, a, b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+    const lower = [], upper = [];
+    for (const pt of s) {
+      while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], pt) <= 1e-9) lower.pop();
+      lower.push(pt);
+    }
+    for (let i = s.length - 1; i >= 0; i--) {
+      const pt = s[i];
+      while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], pt) <= 1e-9) upper.pop();
+      upper.push(pt);
+    }
+    lower.pop(); upper.pop();
+    return lower.concat(upper);
+  }
+  function inHull(px, py, h) {
+    if (h.length < 3) return false;
+    let pos = 0, neg = 0;
+    for (let i = 0, j = h.length - 1; i < h.length; j = i++) {
+      const a = h[j], b = h[i];
+      const c = (b.x - a.x) * (py - a.y) - (b.y - a.y) * (px - a.x);
+      if (c > 1e-9) pos++; else if (c < -1e-9) neg++;
+    }
+    return pos === 0 || neg === 0;
+  }
+  // 点是否落在剪影里（pad = 允许的容差，位图像素）
+  function inHullPad(px, py, h, pad) {
+    if (inHull(px, py, h)) return true;
+    if (pad <= 0) return false;
+    return inHull(px + pad, py, h) || inHull(px - pad, py, h) || inHull(px, py + pad, h) || inHull(px, py - pad, h);
+  }
+  function polyHit(px, py, pts, pad) {
+    return inHullPad(px, py, hullOf(pts), pad);
+  }
+  // 重叠时怎么裁决：剪影面积越大越可能是「背景里的大树」，所以按
+  // 「鼠标到这块剪影中心的距离 ÷ √面积」打分，小的、离得近的先中，
+  // 这样点树下的石凳不会选中树，点树冠中间也不会选中旁边的石头。
+  function hullScore(px, py, h, area) {
+    let cx = 0, cy = 0;
+    for (const q of h) { cx += q.x; cy += q.y; }
+    cx /= h.length; cy /= h.length;
+    return Math.hypot(px - cx, py - cy) / Math.sqrt(Math.max(1, area));
+  }
   function pickUnitAt(clientX, clientY) {
     const us = bldUnits();
     const f = state.frame;
@@ -75,8 +121,8 @@
         const q = projWorld(u.x + x, u.z + z);
         return { x: q.fx, y: q.fy - Math.max(0.8, u.topY || 0) * ppm };
       });
-      const poly = bottom.concat(top.slice().reverse());
-      if (!hullHit(px, py, poly)) return;
+      const poly = bottom.concat(top);
+      if (!polyHit(px, py, poly, 0)) return;
       let area = 0;
       for (let i = 0; i < poly.length; i++) {
         const q = poly[i], w = poly[(i + 1) % poly.length];
@@ -97,16 +143,16 @@
     const corners = [[b.x0, b.z0], [b.x1, b.z0], [b.x1, b.z1], [b.x0, b.z1]];
     const bottom = corners.map(([x, z]) => { const q = projWorld(x, z); return { x: q.fx, y: q.fy }; });
     const top = corners.map(([x, z]) => { const q = projWorld(x, z); return { x: q.fx, y: q.fy - Math.max(0.8, b.y1) * ppm }; });
-    const poly = bottom.concat(top.slice().reverse());
-    return hullHit(p.fx, p.fy, poly) ? { key: 'bld', label: '建筑本体' } : null;
+    const poly = bottom.concat(top);
+    return polyHit(p.fx, p.fy, poly, 0) ? { key: 'bld', label: '建筑本体' } : null;
   }
   function pickMove(clientX, clientY) {
     const f = state.frame;
     if (!f || !state.moves) return null;
     const p = framePt(clientX, clientY);
-    const k = p.rect.width / f.w;
-    const tol = Math.max(18 * k, 24);
-    let best = null, bestD = 1e9;
+    const ppm = f.map.ppm;
+    const mk = pickKey(p.fx, p.fy);
+    let near = null, bestD = 1e9;
     for (const mv of state.moves) {
       // 固定在院墙上的单位（院门等）只能随整栋建筑整体移动，不给单件锚点
       const ki = String(mv.key);
@@ -115,12 +161,15 @@
         const u = us && us.find((x) => String(x.id) === ki.slice(2));
         if (u && u.fixed) continue;
       }
+      // 编号图命中谁就是谁：只有点在它真实覆盖的像素上才算
+      if (mk && mk === ki) return mv;
+      if (itemBox(ki)) continue;   // 有备编号的件不再用锚点兜底
       const q = projWorld(mv.x, mv.z);
-      const cy = q.fy - Math.min(2.2, mv.r) * f.map.ppm * 0.85; // 锚点抬到物体中部，好点中
+      const cy = q.fy - Math.min(2.2, mv.r) * ppm * 0.85; // 锚点抬到物体中部，好点中
       const d = Math.hypot(q.fx - p.fx, cy - p.fy);
-      if (d < tol && d < bestD) { bestD = d; best = mv; }
+      if (d < 16 * (f.w / p.rect.width) && d < bestD) { bestD = d; near = mv; }
     }
-    return best;
+    return near;
   }
   // 拖动只平移物件：构建时每个可拖对象（建筑本体 / 院落单体 / 环境陈设 / 水池）
   // 都在 mesh._mo 里记了「三角面起止区间」，拖动时直接把区间顶点平移到配方位置，
@@ -185,6 +234,8 @@
       return;
     }
     m.moveRange(range[0], range[1], dx, dz);
+    m._pick = null;              // 顶点动了：拾取用的编号图必须重画，否则点在选择区外还中
+    m._boxCache = null;
     m.geoV = (m.geoV || 0) + 1;  // 顶点已变：GPU / CPU 重新上传这份几何
     m.__shCache = null;          // 阴影跟着物体走，重新烘焙一帧
     // 可拾取的元数据同步平移，否则松手后再点会点错位置
