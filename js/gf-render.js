@@ -128,6 +128,30 @@
     return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
   }
 
+  // 面级颗粒：一个 quad（一块砖 / 一条瓦垄）共用一个亮度系数。
+  // 只按三角面各取一个系数时，同一块砖的两个三角面会一深一浅，像素风下就是一道斜三角，
+  // 围墙上非常显眼。mesh.fid 由 GF.Mesh.quad() 打上（两个三角面同号），
+  // 单独的 tri() 没有面号，退回旧的面中心哈希。
+  function grainK(mesh, t, gAmt) {
+    if (!(gAmt > 0)) return 1;
+    // 抹灰墙（院墙、白粉墙）不吃面级颗粒：墙身本身按 0.22m 细分，逐格取色在像素风下
+    // 会读成一格一格的拼花，正是“墙上有三角/方块”的来源。抹灰面交给像素级的极细颗粒。
+    if (mesh.mat[t] === 'plaster') return 1;
+    let hs = -1;
+    const fid = mesh.fid;
+    if (fid && fid.length === mesh.triCount) {
+      const v = fid[t];
+      if (v >= 0) { const h = (v * 2654435761) | 0; hs = Math.abs(h) % 997; }
+    }
+    if (hs < 0) {
+      const gx2 = Math.floor((mesh.pos[t * 9] + mesh.pos[t * 9 + 3] + mesh.pos[t * 9 + 6]) * 37);
+      const gz2 = Math.floor((mesh.pos[t * 9 + 2] + mesh.pos[t * 9 + 5] + mesh.pos[t * 9 + 8]) * 53);
+      const h = ((gx2 * 73856093) ^ (gz2 * 19349663)) | 0;
+      hs = Math.abs(h) % 997;
+    }
+    return 1 + (hs / 997 - 0.5) * 2 * gAmt;
+  }
+
   function stylize(rgba, W, H, pal, shade, edge, inner, style, amount, seed, preview) {
     const A = amount;
     const R2 = preview ? 1 : 2;   // 水彩洇开半径：预览 3×3，导出 5×5
@@ -596,15 +620,10 @@
       const ramp = ramps[mi] || ramps[0];
       let cr = ramp[idx][0], cg = ramp[idx][1], cb = ramp[idx][2];
 
-      // 面级颗粒：同一三角面用位置哈希取一个恒定亮度系数（±6%），
+      // 面级颗粒：同一块砖（quad）恒定一个系数（±6%），
       // 让大块墙面/瓦面/石面不再是纯色塑料板，像素风下读成砖石与木纹的微差。
       if (o.grain !== 0) {
-        const gAmt = o.grain == null ? 0.06 : o.grain;
-        const gx2 = Math.floor((mesh.pos[t * 9] + mesh.pos[t * 9 + 3] + mesh.pos[t * 9 + 6]) * 37);
-        const gz2 = Math.floor((mesh.pos[t * 9 + 2] + mesh.pos[t * 9 + 5] + mesh.pos[t * 9 + 8]) * 53);
-        let hs = ((gx2 * 73856093) ^ (gz2 * 19349663)) | 0;
-        hs = Math.abs(hs) % 997;
-        const kk = 1 + ((hs / 997) - 0.5) * 2 * gAmt;
+        const kk = grainK(mesh, t, o.grain == null ? 0.06 : o.grain);
         cr = cr * kk; cg = cg * kk; cb = cb * kk;
       }
 
@@ -704,11 +723,11 @@
                 c0 *= k; c1 *= k; c2 *= k;
               }
             } else if (patKind === 'plaster') {
-              // 白粉墙：抹灰面平滑，只留极淡的水平分抹痕与斑驳
+              // 白粉墙：抹灰面平滑，只留极淡的水平分抹痕与极细颗粒。
+              // 原来按 0.7m 分格取斑，像素风下读成一块块方补丁，比三角还扎眼；改成像素级颗粒。
               const fy2 = (wy / 0.9) % 1;
               if (fy2 < 0.012) { c0 *= 0.95; c1 *= 0.95; c2 *= 0.95; }
-              const blot = (Math.floor(wxp2 * 0.7) * 13 + Math.floor(wy * 0.7) * 7) % 5;
-              if (blot === 0) { c0 *= 0.965; c1 *= 0.965; c2 *= 0.965; }
+              if (((x * 7 + y * 13) % 23) === 0) { c0 *= 0.968; c1 *= 0.968; c2 *= 0.968; }
             } else if (patKind === 'wood') {
               const horW = patZ ? wzp2 : wxp2;
               const f = (horW / 0.24) % 1;
@@ -964,7 +983,7 @@
     '      else if (dY < jointW * 2.2) c *= vec3(0.94, 0.94, 0.95);',
     '    } else if (pat == 2) {',
     '      if (mod(wy / 0.9, 1.0) < 0.012) c *= 0.95;',
-    '      if (int(mod(floor(wx * 0.7) * 13.0 + floor(wy * 0.7) * 7.0, 5.0)) == 0) c *= 0.965;',
+    '      if (mod(floor(gl_FragCoord.x) * 7.0 + floor(gl_FragCoord.y) * 13.0, 23.0) < 0.5) c *= 0.968;',
     '    } else if (pat == 3) {',
     '      float horW = abs(n.x) >= abs(n.z) ? wz : wx;',
     '      c *= 0.93 + 0.13 * mod(horW / 0.24, 1.0);',
@@ -1057,11 +1076,8 @@
       const nx = nrm[t * 3], ny = nrm[t * 3 + 1], nz = nrm[t * 3 + 2];
       const mi = matIndex[mats[t]] != null ? matIndex[mats[t]] : 0;
       const gnd = tags[t] === 'ground' ? 1 : 0;
-      // 面级颗粒系数：与 CPU 完全同一套面中心整数哈希，保证两种内核颗粒一致
-      const gx2 = Math.floor((pos[t * 9] + pos[t * 9 + 3] + pos[t * 9 + 6]) * 37);
-      const gz2 = Math.floor((pos[t * 9 + 2] + pos[t * 9 + 5] + pos[t * 9 + 8]) * 53);
-      let hs = ((gx2 * 73856093) ^ (gz2 * 19349663)) | 0; hs = Math.abs(hs) % 997;
-      const gk = gAmt > 0 ? 1 + (hs / 997 - 0.5) * 2 * gAmt : 1;
+      // 面级颗粒系数：与 CPU 同一套（按 quad 号取，一块砖一个色），两种内核颗粒一致
+      const gk = grainK(mesh, t, gAmt);
       for (let k = 0; k < 3; k++) {
         const o = (t * 3 + k) * 7;
         extra[o] = nx; extra[o + 1] = ny; extra[o + 2] = nz;

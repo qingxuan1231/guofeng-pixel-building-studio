@@ -100,11 +100,15 @@
       this.tag = [];
       this.wx = [];
       this.wz = [];
+      // fid：一个 quad 拆出的两个三角面共用一个号。面级颗粒按它取色，
+      // 否则同一块砖的上下两个三角形会被染成深浅两块，像素风下就是一道斜三角。
+      this.fid = [];
+      this._fidSeq = 0;
     }
     get triCount() {
       return this.mat.length;
     }
-    tri(a, b, c, mat, tag, nrm) {
+    tri(a, b, c, mat, tag, nrm, fid) {
       const n = nrm || V.norm(V.cross(V.sub(b, a), V.sub(c, a)));
       this.pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
       this.nrm.push(n[0], n[1], n[2]);
@@ -112,12 +116,14 @@
       this.tag.push(tag || mat);
       this.wx.push((a[0] + b[0] + c[0]) / 3);
       this.wz.push((a[2] + b[2] + c[2]) / 3);
+      this.fid.push(fid == null ? -1 : fid);
     }
     quad(a, b, c, d, mat, tag) {
       // 同一四边形共用一条法线，避免两个三角面明暗不一致产生的斜向锯齿
       const n = V.norm(V.cross(V.sub(b, a), V.sub(d, a)));
-      this.tri(a, b, c, mat, tag, n);
-      this.tri(a, c, d, mat, tag, n);
+      const id = ++this._fidSeq;
+      this.tri(a, b, c, mat, tag, n, id);
+      this.tri(a, c, d, mat, tag, n, id);
     }
     /** 长方体：六面。任一边长超过 0.22 m 时按 0.22 m 步距自适应细分，杜绝大门板/大方框面上
      *  出现 >0.55 m 的超长三角。细分只在内部加网格顶点，边界坐标不变，不影响相邻构件的贴合。 */
@@ -355,6 +361,7 @@
      *  拖动时只平移区间内的顶点就能实现「单件移动」，无需整网重建。 */
     merge(other, key) {
       const t0 = this.mat.length;
+      const f0 = this._fidSeq | 0;
       for (let i = 0; i < other.triCount; i++) {
         const o = i * 9;
         this.pos.push(
@@ -367,8 +374,10 @@
         this.tag.push(other.tag[i]);
         this.wx.push(other.wx[i]);
         this.wz.push(other.wz[i]);
+        this.fid.push(other.fid && other.fid[i] >= 0 ? other.fid[i] + f0 : -1);
       }
       // 子网格自身的可拖区间整体平移偏移量后并入
+      if (other.fid) this._fidSeq = f0 + (other._fidSeq | 0);
       if (other._mo) {
         this._mo = this._mo || {};
         for (const k in other._mo) {
@@ -454,6 +463,7 @@
         for (let k = 0; k < 9; k++) { out.pos.push(this.pos[p + k]); out.nrm.push(this.nrm[p + k]); }
         out.mat.push(this.mat[t]); out.tag.push(this.tag[t]);
         out.wx.push(this.wx[t]); out.wz.push(this.wz[t]);
+        out.fid.push(this.fid[t] == null ? -1 : this.fid[t]);
       }
       return out;
     }
