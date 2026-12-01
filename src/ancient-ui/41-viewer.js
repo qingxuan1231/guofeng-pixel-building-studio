@@ -16,10 +16,37 @@
 
   function live() { return !!state.live; }
 
+  // 底栏帧率：实时视图实测 fps + 渲染上限（30/60/90/120/不限），选择记在 localStorage
+  function bindFps(v) {
+    const el = document.getElementById('fpsVal'), sel = document.getElementById('fpsCap');
+    let cap = 120;
+    try {
+      const s = localStorage.getItem('gf.fpsCap');
+      if (s !== null && s !== '') cap = Math.max(0, Number(s) || 0);
+    } catch (e) {}
+    v.setCap(cap);
+    if (sel) {
+      sel.value = String(cap);
+      if (!sel.dataset.bound) {
+        sel.dataset.bound = '1';
+        sel.addEventListener('change', () => {
+          const c2 = Math.max(0, Number(sel.value) || 0);
+          v.setCap(c2);
+          try { localStorage.setItem('gf.fpsCap', c2); } catch (e) {}
+        });
+      }
+    }
+    if (el) {
+      el.textContent = '—';
+      v.state.onFps = (f) => { el.textContent = f; };
+    }
+  }
+
   function ensureViewer() {
     if (viewer) return viewer;
     viewer = new GF.Viewer(view3d);
     state.viewer = viewer;
+    bindFps(viewer);
     return viewer;
   }
 

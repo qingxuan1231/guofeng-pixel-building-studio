@@ -297,7 +297,9 @@
       bx: 10, by: 5, bz: 10,
       fit: { x0: -10, x1: 10, y0: 0, y1: 10, z0: -10, z1: 10 },
       running: false, raf: 0, dirty: true,
-      w: 1, h: 1, rtW: 1, rtH: 1
+      w: 1, h: 1, rtW: 1, rtH: 1,
+      // 帧率：cap=0 表示不限；fps 是实测值（只统计真正画出来的帧）
+      cap: 120, fps: 0, nextT: 0, frames: 0, fpsT0: 0, onFps: null
     };
 
     function dirVec(yaw, pitch) {
@@ -410,11 +412,22 @@
       S.rtW = rw; S.rtH = rh;
     }
 
-    function frame() {
+    function frame(now) {
       S.raf = 0;
       if (!S.running) return;
       S.raf = requestAnimationFrame(frame);
       if (!S.geo || !rt) return;
+      now = typeof now === 'number' ? now : performance.now();
+      // 帧率上限：按时间戳排期，掉帧后不累积欠账（否则切换上限会连着补画好几帧）
+      if (S.cap > 0) {
+        const gap = 1000 / S.cap;
+        if (!S.nextT) S.nextT = now;
+        if (now < S.nextT - 0.4) return;
+        S.nextT += gap;
+        if (S.nextT < now) S.nextT = now + gap;
+      } else {
+        S.nextT = 0;
+      }
       // 放大用精确整数倍：块口径下每个 RT 像素 → 正好 blockPx 个设备像素，
       // 否则最近邻采样在非整除比例下会让块宽来回跳，看着就是闪烁
       const px = Math.max(1, Math.ceil(S.w / Math.max(1, S.rtW)));
@@ -424,6 +437,14 @@
       renderer.render(scene, look());
       renderer.setRenderTarget(null);
       renderer.render(postScene, postCam);
+      // 实测帧率：只数真正画出来的帧，600ms 一个窗口，取整后再回调，避免每帧刷 DOM
+      S.frames++;
+      if (!S.fpsT0) S.fpsT0 = now;
+      else if (now - S.fpsT0 >= 600) {
+        const f = Math.round((S.frames * 1000) / (now - S.fpsT0));
+        S.frames = 0; S.fpsT0 = now;
+        if (f !== S.fps) { S.fps = f; if (S.onFps) S.onFps(f); }
+      }
     }
 
     function request() { if (S.running && !S.raf) S.raf = requestAnimationFrame(frame); }
@@ -491,6 +512,11 @@
       setPersp(v) { S.persp = Math.max(0, Math.min(1, v)); request(); },
       setPpm(v) { S.ppm = Math.max(1, v); S.blockPx = 0; ensureRT(); request(); },
       setBlock(px) { S.blockPx = Math.max(0, px); ensureRT(); request(); },
+      setCap(v) {
+        S.cap = Math.max(0, Number(v) || 0);
+        S.nextT = 0; S.frames = 0; S.fpsT0 = 0;
+        request();
+      },
       setGrid(on) { grid.visible = !!on; request(); },
       start() {
         if (S.running) return;

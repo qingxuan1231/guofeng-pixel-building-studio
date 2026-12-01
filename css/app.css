@@ -366,3 +366,20 @@ canvas#view3d.on { display: block; }
 canvas#view3d:active { cursor: grabbing; }
 body.live-mode .scale-bar { display: none; }
 
+
+/* 底栏帧率：只在实时模式出现（出图模式没有连续帧可测） */
+.fps {
+  display: none; align-items: center; gap: 5px; height: 21px;
+  padding: 0 7px; border: 1px solid #e2d7c1; border-radius: 5px;
+  background: #f4ead6; color: var(--ink-2); font-size: 10.5px;
+}
+body.live-mode .fps { display: inline-flex; }
+.fps b { font-size: 11px; color: #2b2722; font-variant-numeric: tabular-nums; min-width: 18px; text-align: right; }
+.fps .fps-unit { color: #8a7c66; }
+.fps select {
+  height: 17px; padding: 0 2px; font-size: 10.5px; line-height: 1;
+  border: 1px solid #d8cbb0; border-radius: 4px; background: #fffdf7; color: #4a3f2f;
+}
+
+/* 说明弹层打开时，画布提示条不要透过半透明遮罩露出来（会和弹窗叠成一条诡异的浅色带） */
+body.modal-open .canvas-hint { opacity: 0; }

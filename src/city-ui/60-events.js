@@ -69,10 +69,14 @@
       if (e.target.files[0]) loadRecipe(e.target.files[0]);
       e.target.value = '';
     });
-    $('#btnHelp').addEventListener('click', () => $('#helpModal').classList.add('open'));
-    $('#btnHelpClose').addEventListener('click', () => $('#helpModal').classList.remove('open'));
-    $('#helpModal').addEventListener('click', (e) => {
-      if (e.target.id === 'helpModal') e.currentTarget.classList.remove('open');
+    // 说明弹层打开时给 body 挂 modal-open：遮罩是半透明的，画布底部那条提示条
+    // （浅色底 + 0.75 奶油色）会透上来，看着像弹窗下面多了一块东西。开着弹层就把它收掉。
+    const _helpModal = $('#helpModal');
+    const _syncHelp = () => document.body.classList.toggle('modal-open', _helpModal.classList.contains('open'));
+    $('#btnHelp').addEventListener('click', () => { _helpModal.classList.add('open'); _syncHelp(); });
+    $('#btnHelpClose').addEventListener('click', () => { _helpModal.classList.remove('open'); _syncHelp(); });
+    _helpModal.addEventListener('click', (e) => {
+      if (e.target.id === 'helpModal') { e.currentTarget.classList.remove('open'); _syncHelp(); }
     });
     $('#btnAxis').addEventListener('click', () => {
       state.city.render.yaw = 0;

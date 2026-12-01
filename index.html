@@ -100,6 +100,16 @@
 
       <div class="stage-bottom">
         <div class="stat" id="stat"></div>
+        <div class="fps" id="fpsBox" title="实时视图实测帧率；右侧是渲染上限（实际帧率还受显示器刷新率限制）">
+          <b id="fpsVal">—</b><span class="fps-unit">fps</span>
+          <select id="fpsCap" title="实时渲染上限">
+            <option value="0">不限</option>
+            <option value="30">30</option>
+            <option value="60">60</option>
+            <option value="90">90</option>
+            <option value="120">120</option>
+          </select>
+        </div>
         <div class="spacer"></div>
         <div class="stat">右键旋转 / 俯视 · Shift+右键 / 方向键平移 · 滚轮缩放</div>
       </div>
