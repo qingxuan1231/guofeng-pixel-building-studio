@@ -1,5 +1,13 @@
 'use strict';
-  /* --------------------------- 落成演示 --------------------------- */
+
+  // 【gf-onerror】未捕获异常写进状态栏，Chrome 上出问题时用户一眼能看到原因
+  if (!window.__gfErrHook) {
+    window.__gfErrHook = 1;
+    window.addEventListener('error', function (e) {
+      const el = document.getElementById('stat');
+      if (el) el.textContent = '脚本报错：' + (e.message || '') + ' @' + String(e.filename || '').split('/').pop() + ':' + (e.lineno || '');
+    }, true);
+  }  /* --------------------------- 落成演示 --------------------------- */
   // 参考 threejs-architecture-effects 的做法：用一条 0–1 时间线驱动“基础→台基→柱梁→墙面→屋面→脊饰”
   // 自下而上逐层生长；演示时会降低渲染分辨率保证流畅，播完再回到设定精度。
   let buildRaf = 0;
@@ -15,6 +23,12 @@
   function playBuild() {
     if (!state.mesh) return;
     if (state.playing) { stopBuild(); rebuild(); return; }
+    // 实时模式下面板里的 2D 画布被藏起来、缓冲也腾空了（width=height=1），
+    // 播演示只会往看不见的 1px 画布上画 → 用户看到的就是「演示失败」。先切回出图。
+    if (state.live) {
+      const bl = document.getElementById('btnLive');
+      if (bl) bl.click();
+    }
     const b = state.mesh.bounds('ground');
     const y0 = Math.min(b.y0, -0.1), y1 = b.y1;
     const dur = 2800, t0 = performance.now();
@@ -23,6 +37,7 @@
     const btn = $('#btnBuild');
     if (btn) { btn.classList.add('on'); btn.textContent = '停止演示'; }
     const step = () => {
+      try {
       const p = Math.min(1, (performance.now() - t0) / dur);
       const e = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2; // ease-in-out
       opts.clipY = y0 - 0.4 + (y1 - y0 + 0.9) * e;
@@ -37,6 +52,12 @@
         draw();
         const bb = state.mesh.bounds('ground');
         $('#stat').textContent = `出图 ${state.frame.w}×${state.frame.h}px · 三角面 ${state.mesh.triCount.toLocaleString()} · 占地 ${(bb.x1 - bb.x0).toFixed(1)}×${(bb.z1 - bb.z0).toFixed(1)}m`;
+      }
+      } catch (err) {
+        // 中途抛异常时把真实原因写到状态栏，别只剩一屏静止画面让人猜
+        stopBuild();
+        setStat('落成演示中断：' + ((err && err.message) || err));
+        if (window.console) console.warn('[demo]', err);
       }
     };
     buildRaf = requestAnimationFrame(step);
@@ -101,3 +122,4 @@
     if (state.refit) { state.refit = false; viewAt(state.view || 'all'); } else if (!skipLayout) layout();
     updateScaleBar();
   }
+

@@ -77,13 +77,19 @@
 
     if (on) {
       const v = ensureViewer();
-      const [w, h] = sizeOf();
       view3d.classList.add('on');
       canvas.style.display = 'none';
+      // 尺寸必须在画布可见之后量：隐藏状态下 clientWidth 是 0，
+      // 量早了 RT 会按一个错误的小尺寸建出来，整张画面就被拉伸放大/缩小（塔看着不像塔）
+      const [w, h] = sizeOf();
       if (selOv) selOv.style.display = 'none';
       // 2D 画布的底层缓冲先腾出来（出图帧能到几千万像素，挂在后台白占显存）
       try { canvas.width = 1; canvas.height = 1; } catch (e) {}
       v.resize(w, h);
+      requestAnimationFrame(() => {
+        const s2 = sizeOf();
+        if (Math.abs(s2[0] - w) > 2 || Math.abs(s2[1] - h) > 2) v.resize(s2[0], s2[1]);
+      });
       v.setPalette(state.recipe.render.palette);
       v.setPitch(state.recipe.render.pitch);
       v.setPersp(state.recipe.render.persp || 0);
@@ -224,3 +230,4 @@
     if (saved === 'on' && state.mesh) setLive(true);
   });
 })();
+

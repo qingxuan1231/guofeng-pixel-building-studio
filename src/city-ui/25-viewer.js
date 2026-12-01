@@ -76,12 +76,16 @@
 
     if (on) {
       const v = ensureViewer();
-      const [w, h] = sizeOf();
       const r = state.city.render;
       view3d.classList.add('on');
       canvas2d.style.display = 'none';
+      const [w, h] = sizeOf();
       try { canvas2d.width = 1; canvas2d.height = 1; } catch (e) {}
       v.resize(w, h);
+      requestAnimationFrame(() => {
+        const s2 = sizeOf();
+        if (Math.abs(s2[0] - w) > 2 || Math.abs(s2[1] - h) > 2) v.resize(s2[0], s2[1]);
+      });
       v.setPalette(r.palette);
       v.setPitch(r.pitch);
       v.setPersp(r.persp == null ? 0 : Number(r.persp));
@@ -181,3 +185,4 @@
     if (saved === 'on' && state.mesh) setLive(true);
   });
 })();
+

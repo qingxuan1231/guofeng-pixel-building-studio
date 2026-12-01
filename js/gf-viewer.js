@@ -295,6 +295,7 @@
       yaw: 45, pitch: 30, zoom: 2, persp: 0,
       ppm: 8, span: 20, centerY: 0, palette: 'qingya', blockPx: 0,
       bx: 10, by: 5, bz: 10,
+      fit: { x0: -10, x1: 10, y0: 0, y1: 10, z0: -10, z1: 10 },
       running: false, raf: 0, dirty: true,
       w: 1, h: 1, rtW: 1, rtH: 1
     };
@@ -318,10 +319,12 @@
       _right.normalize();
       _upc.crossVectors(_right, _fwd).normalize();
       let maxU = 0, maxV = 0;
-      for (let sx = -1; sx <= 1; sx += 2) {
-        for (let sy = -1; sy <= 1; sy += 2) {
-          for (let sz = -1; sz <= 1; sz += 2) {
-            _c.set(sx * S.bx, sy * S.by, sz * S.bz);
+      const cx0 = S.fit.x0, cx1 = S.fit.x1, cy0 = S.fit.y0 - S.centerY, cy1 = S.fit.y1 - S.centerY,
+        cz0 = S.fit.z0, cz1 = S.fit.z1;
+      for (let sx = 0; sx < 2; sx++) {
+        for (let sy = 0; sy < 2; sy++) {
+          for (let sz = 0; sz < 2; sz++) {
+            _c.set(sx ? cx1 : cx0, sy ? cy1 : cy0, sz ? cz1 : cz0);
             const u = Math.abs(_c.dot(_right));
             const v = Math.abs(_c.dot(_upc));
             if (u > maxU) maxU = u;
@@ -360,11 +363,15 @@
       ortho.left = -half * aspect; ortho.right = half * aspect;
       ortho.top = half; ortho.bottom = -half;
       {
+        // 近远裁面必须跟着相机距离走。原来按 R 算 far（R*4+20），塔这种细高件
+        // span 31m → 相机退到 93m，far 却只有 90m，模型的远端直接被远裁面切掉，
+        // 于是五层塔只剩中间一坨（看着像叠罗汉的灯笼）。改成 dist ± R*1.8。
         const R = Math.sqrt(S.bx * S.bx + S.by * S.by + S.bz * S.bz);
-        ortho.near = Math.max(0.5, R * 0.4);
-        ortho.far = R * 4 + 20;
+        const dist = Math.max(S.span * 3, 30);
+        ortho.near = Math.max(0.5, dist - R * 1.8);
+        ortho.far = dist + R * 1.8 + 10;
+        ortho.position.copy(target).addScaledVector(d, dist);
       }
-      ortho.position.copy(target).addScaledVector(d, Math.max(S.span * 3, 30));
       ortho.lookAt(target);
       ortho.updateProjectionMatrix();
       return ortho;
@@ -439,11 +446,8 @@
         const conv = GF.viewerConvert(mesh, { palette: S.palette });
         const bb = conv.geometry.boundingBox;
         // 居中：XZ 平移到原点、底面对齐 y=0
-        conv.geometry.translate(
-          -(bb.min.x + bb.max.x) / 2,
-          -bb.min.y,
-          -(bb.min.z + bb.max.z) / 2
-        );
+        const cx = (bb.min.x + bb.max.x) / 2, cz = (bb.min.z + bb.max.z) / 2;
+        conv.geometry.translate(-cx, -bb.min.y, -cz);
         conv.geometry.computeBoundingBox();
         const b2 = conv.geometry.boundingBox;
         S.span = Math.max(b2.max.x - b2.min.x, b2.max.z - b2.min.z, (b2.max.y - b2.min.y) * 1.4, 4);
@@ -455,6 +459,14 @@
         S.bx = gb ? Math.max(1, (gb.x1 - gb.x0) / 2) * pad : (b2.max.x - b2.min.x) / 2 * pad;
         S.bz = gb ? Math.max(1, (gb.z1 - gb.z0) / 2) * pad : (b2.max.z - b2.min.z) / 2 * pad;
         S.by = (b2.max.y - b2.min.y) / 2 * pad;
+        // 取景框：XZ 用真实占地（城池用 ground，避免护城河把主体缩小），Y 用真实高度
+        const fx0 = gb ? gb.x0 - cx : b2.min.x, fx1 = gb ? gb.x1 - cx : b2.max.x;
+        const fz0 = gb ? gb.z0 - cz : b2.min.z, fz1 = gb ? gb.z1 - cz : b2.max.z;
+        S.fit = {
+          x0: fx0, x1: fx1, z0: fz0, z1: fz1,
+          y0: b2.min.y, y1: b2.max.y
+        };
+        S.centerY = (b2.min.y + b2.max.y) / 2;
         S.geo = conv.geometry;
         S.tri = conv.tri;
         S.mesh = mesh;
@@ -503,6 +515,8 @@
     return api;
   };
 })(window);
+
+
 
 
 
