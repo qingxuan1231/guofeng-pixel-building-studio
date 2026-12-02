@@ -165,7 +165,13 @@
 
       // 柱
       for (let i = 0; i <= bays; i++) {
-        const cx = x0 + i * bayW;
+        // 角柱退进：柱轴从墙轴线收到「柱皮与山墙面齐平、只微凸 3 cm」。
+        // 原来柱轴落在 x0/x1 上，柱皮比山墙面凸出 0.18 m，通高一道深缝把侧墙劈成
+        // 两段（远看就是“墙上有大裂缝”）。清式砖墙、白粉墙的角柱本就半嵌在墙里，
+        // 转角是墙的一个整角，只在柱皮上留一道浅圆棱。
+        let cx = x0 + i * bayW;
+        if (i === 0) cx = x0 + colR - 0.03;
+        else if (i === bays) cx = x1 - colR + 0.03;
         for (const cz of [z0 + 0.2, z1 - 0.2]) {
           mb.boxC(cx, cz, 0.18, 0.18, yb, yb + 0.12, 'stone', '柱础');
           // 檐柱不出顶底扇面：柱轴与墙中轴只差 0.1 m，柱皮几乎贴着墙皮，
@@ -192,8 +198,11 @@
         const wFace = { dir: side, at, u0, u1, thickness: wallT };
         const wallLab = '墙体·' + (side === 'front' ? '前' : '后');
         if (skirtOK) {
-          P.wallWithHoles(mb, Object.assign({}, wFace, { y0: wy0, y1: wy0 + skirtH, holes: wHoles, mat: 'brick', tag: wallLab + '·下碱' }));
-          P.wallWithHoles(mb, Object.assign({}, wFace, { y0: wy0 + skirtH + 0.005, y1: yt, holes: wHoles, mat: o.wallMat, tag: wallLab + '·上身' }));
+          // 下碱比上身厚 3 cm（墙皮各出 1.5 cm）：清式砖墙勒脚本就比抹灰上身微凸，
+          // 交线处留一道 1.5 cm 的砖檐，也免了两段墙皮严格同面。旧写法上身从
+          // 下碱顶再抬 5 mm，5 mm 的空档把墙皮断开成一条通长的透光缝。
+          P.wallWithHoles(mb, Object.assign({}, wFace, { y0: wy0, y1: wy0 + skirtH, holes: wHoles, thickness: wallT + 0.03, mat: 'brick', tag: wallLab + '·下碱' }));
+          P.wallWithHoles(mb, Object.assign({}, wFace, { y0: wy0 + skirtH, y1: yt, holes: wHoles, mat: o.wallMat, tag: wallLab + '·上身' }));
         } else {
           P.wallWithHoles(mb, Object.assign({}, wFace, { y0: wy0, y1: yt, holes: wHoles, mat: o.wallMat, tag: wallLab }));
         }
@@ -222,8 +231,8 @@
         const u1 = side === 'right' ? z1 : -z0;
         const wHoles = holes.map((h) => side === 'right' ? h : ({ u0: -h.u1, u1: -h.u0, v0: h.v0, v1: h.v1 }));
         if (skirtOK) {
-          P.wallWithHoles(mb, { dir: side, at, u0, u1, y0: wy0, y1: wy0 + skirtH, holes: wHoles, thickness: wallT, mat: 'brick', tag: '墙体·山面·下碱' });
-          P.wallWithHoles(mb, { dir: side, at, u0, u1, y0: wy0 + skirtH + 0.005, y1: yt, holes: wHoles, thickness: wallT, mat: o.wallMat, tag: '墙体·山面·上身' });
+          P.wallWithHoles(mb, { dir: side, at, u0, u1, y0: wy0, y1: wy0 + skirtH, holes: wHoles, thickness: wallT + 0.03, mat: 'brick', tag: '墙体·山面·下碱' });
+          P.wallWithHoles(mb, { dir: side, at, u0, u1, y0: wy0 + skirtH, y1: yt, holes: wHoles, thickness: wallT, mat: o.wallMat, tag: '墙体·山面·上身' });
         } else {
           P.wallWithHoles(mb, { dir: side, at, u0, u1, y0: wy0, y1: yt, holes: wHoles, thickness: wallT, mat: o.wallMat, tag: '墙体·山面' });
         }
