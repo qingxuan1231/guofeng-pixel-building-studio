@@ -82,7 +82,8 @@
       state.city.render.yaw = 0;
       state.panX = state.panY = 0;
       syncControls();
-      onChange('render.yaw');
+      // 实时模式交给三维相机（软光栅那条路在实时下画布已隐藏，改了也看不见）
+      if (!(typeof window.liveCamera === 'function' && window.liveCamera({ yaw: 0, panReset: true }))) onChange('render.yaw');
     });
     $('#btnFull').addEventListener('click', () => {
       if (document.fullscreenElement) document.exitFullscreen();
@@ -106,17 +107,19 @@
     document.querySelectorAll('[data-view]').forEach((b) => {
       b.addEventListener('click', () => {
         const v = b.dataset.view;
-        state.city.render.pitch = v === 'bird' ? 78 : v === 'iso' ? 52 : v === 'low' ? 30 : 16;
+        const p = v === 'bird' ? 78 : v === 'iso' ? 52 : v === 'low' ? 30 : 16;
+        state.city.render.pitch = p;
         syncControls();
-        onChange('render.pitch');
+        if (!(typeof window.liveCamera === 'function' && window.liveCamera({ pitch: p }))) onChange('render.pitch');
       });
     });
     document.querySelectorAll('[data-rot]').forEach((b) => {
       b.addEventListener('click', () => {
         const step = Number(b.dataset.rot);
-        state.city.render.yaw = (state.city.render.yaw + step + 360) % 360;
+        const y = (state.city.render.yaw + step + 360) % 360;
+        state.city.render.yaw = y;
         syncControls();
-        onChange('render.yaw');
+        if (!(typeof window.liveCamera === 'function' && window.liveCamera({ yaw: y }))) onChange('render.yaw');
       });
     });
     window.addEventListener('resize', layout);

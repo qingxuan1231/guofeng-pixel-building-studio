@@ -229,6 +229,31 @@
     }
   }, true);
 
+  /* ---------- 顶部相机按钮（鸟瞰/等轴/低视/近平视 · ⟲⟳45° · 中轴）----------
+   * 这几个按钮走的是「改 state.city.render → onChange()」，实时模式下 onChange 只出软光栅帧，
+   * 而 2D 画布已 display:none、宽高压到 1px，三维相机一动不动 —— 按钮看着就像失效。
+   * 这里给它们一条直连 Three 的通路：返回 true 表示这次改视角已由三维相机接管，不必再走软光栅。 */
+  window.liveCamera = function (patch) {
+    if (!live() || !viewer) return false;
+    const r = state.city.render;
+    if (patch && patch.yaw != null) {
+      r.yaw = ((Math.round(Number(patch.yaw)) % 360) + 360) % 360;
+      viewer.setYaw(Number(patch.yaw));
+    }
+    if (patch && patch.pitch != null) {
+      const p = Math.max(0, Math.min(90, Math.round(Number(patch.pitch))));
+      r.pitch = p;
+      viewer.setPitch(p);
+      const pr = $('#pitchRange'), pv = $('#pitchVal');
+      if (pr) pr.value = p;
+      if (pv) pv.textContent = p;
+    }
+    if (patch && patch.panReset) viewer.setPan(0, 0);
+    viewer.draw();
+    syncStat(0);
+    return true;
+  };
+
   const btn = $('#btnLive');
   if (btn) btn.addEventListener('click', () => setLive(!live()));
 

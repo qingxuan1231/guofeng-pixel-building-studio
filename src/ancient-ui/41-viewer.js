@@ -271,6 +271,35 @@
     }, true);
   });
 
+  // 旋向 / 中轴在实时模式下直接转三维相机：97-events 里那两条走 renderOrbit（软光栅），
+  // 实时下二维画布已隐藏、宽高压到 1px，转了也看不见 —— 按钮看着像失效。
+  function liveYaw(delta, absolute) {
+    if (!live() || !viewer) return false;
+    const r = state.recipe.render;
+    const y = absolute != null ? absolute : viewer.state.yaw + delta;
+    r.yaw = ((Math.round(y) % 360) + 360) % 360;
+    viewer.setYaw(y);
+    if (typeof updateCamInfo === 'function') updateCamInfo();
+    document.querySelectorAll('[data-view]').forEach((b) => b.classList.remove('on'));
+    return true;
+  }
+  [['#rotL', 45], ['#rotR', -45]].forEach((pair) => {
+    const b2 = $(pair[0]);
+    if (!b2) return;
+    b2.addEventListener('click', (e) => {
+      if (!live()) return;
+      e.stopImmediatePropagation();
+      liveYaw(pair[1], null);
+    }, true);
+  });
+  const axisB = $('#btnAxis');
+  if (axisB) axisB.addEventListener('click', (e) => {
+    if (!live()) return;
+    e.stopImmediatePropagation();
+    state.view = null;
+    liveYaw(0, 0);
+  }, true);
+
   // 网格按钮在实时模式下切 3D 栅格
   const gb = $('#btnGrid');
   if (gb) gb.addEventListener('click', (e) => {
