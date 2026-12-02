@@ -9,6 +9,7 @@
       c.dataset.key = p.key;
       c.addEventListener('click', () => {
         state.viewCenter = null;
+        state.pivot = null;
         const ppm = state.recipe.render.ppm;
         state.recipe = GF.getPreset(p.key);
         state.recipe.render.ppm = ppm;
@@ -64,6 +65,7 @@
 
     $('#btnRandom').addEventListener('click', () => {
       state.viewCenter = null;
+      state.pivot = null;
       const ppm = state.recipe.render.ppm;
       state.recipe = GF.randomRecipe(Date.now() % 1e9);
       state.recipe.render.ppm = ppm;
@@ -85,6 +87,7 @@
       fr.onload = () => {
         try {
           state.viewCenter = null;
+          state.pivot = null;
           const ppm = state.recipe.render.ppm;
           state.recipe = GF.normalize(JSON.parse(fr.result));
           state.recipe.render.ppm = ppm;

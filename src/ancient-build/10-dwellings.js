@@ -124,6 +124,9 @@
 
     const eo = r.eave;
     const rise = r.slope * (D / 2 + eo);
+    // 山墙外皮半宽（封山板 / 歇山收山缝合的墙平面）：墙在 x1-0.1 处、厚 0.22，
+    // 外皮 = W/2+0.01，与山花（悬山挑出端）相差一个出檐的深度。
+    const wWallHW = W / 2 + 0.01;
     const hardG = r.roofType === 'gableHard' || r.roofHard === true;
     // 硬山：屋面沿 x 只出到墙体外皮（W/2），并微出 6 cm，与山墙外皮错开，避免封山板与墙身共面
     const hwG = hardG ? (r.wallHW != null ? r.wallHW : W / 2 + 0.06) : undefined;
@@ -145,6 +148,7 @@
           cx: 0, cz: 0, x0: -W / 2 - eo * 0.78, x1: W / 2 + eo * 0.78,
           z0: -D / 2 - eo * 0.78, z1: D / 2 + eo * 0.78,
           yb: top.roofY + 0.2, rise: rise * 0.85,
+          sew: { topY: top.topY, halfX: wWallHW, halfZ: D / 2, mat: r.wallMat },
           type: r.roofType === 'cross' ? 'cross'
             : r.roofType === 'lu' ? 'lu'
             : (r.roofType === 'gable' || r.roofType === 'gableHard' || r.roofType === 'gableHip') ? 'gableHip' : 'hip',
@@ -159,6 +163,7 @@
           cx: 0, cz: 0,
           x0: -W / 2 - eo, x1: W / 2 + eo, z0: -D / 2 - eo, z1: D / 2 + eo,
           yb: top.roofY, rise, type: r.roofType,
+          sew: { topY: top.topY, halfX: wWallHW, halfZ: D / 2, mat: r.wallMat },
           hard: hardG, wallHW: hwG,
           tile: r.tile, tileB: r.tileB, upturn: r.upturn,
           ridgeStyle: r.ridgeStyle, beasts: r.beasts, finial: r.finial,
@@ -240,6 +245,7 @@
         cx: 0, cz: 0,
         x0: -W / 2 - eo, x1: W / 2 + eo, z0: -D / 2 - eo, z1: D / 2 + eo,
         yb: top.topY, rise, type: r.roofType || 'gable',
+        sew: { topY: top.topY, halfX: W / 2 + 0.01, halfZ: D / 2, mat: r.wallMat },
         hard: hardG, wallHW: hwG,
         tile: r.tile, tileB: r.tileB, upturn: r.upturn * 0.7,
         ridgeStyle: r.ridgeStyle, beasts: r.beasts || 0, finial: !!r.finial,

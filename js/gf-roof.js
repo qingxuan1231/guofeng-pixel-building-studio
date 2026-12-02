@@ -609,6 +609,31 @@
     // 于是转角只剩瓦面一边起翘，山面/博风一侧是平的 —— 即“连接处只有一边翘”。
     const gableMat = o.gableMat || 'plaster';
     const edgeL = Math.hypot(rise, ze);
+    // 墙顶封山（悬山墙顶低于坡底时）：屋面挑出山墙 0.5–0.8 m，山花板落在挑出端，
+    // 墙顶到坡底之间就空出一条朝内的槽 —— 俯视读成“侧面没和屋顶缝合”。
+    // 在山墙自身平面 ±sew.halfX 按前后两坡边线补一层封山板（比坡面低 3.5 cm 防共面
+    // 闪烁）：外侧被山花/博风挡住，室内侧即“山墙砌到顶”，任何视角都看不到空槽。
+    if (o.sew && o.sew.halfX != null && !hard) {
+      const STY = o.sew.topY, wx0 = Math.min(o.sew.halfX, xg - 0.05);
+      const zL = Math.min(o.sew.halfZ != null ? o.sew.halfZ : ze, ze - 0.02);
+      const sMat = o.sew.mat || gableMat;
+      if (wx0 > 0.3 && zL > 0.3 && STY >= yb - 0.12) {
+        for (const s of [-1, 1]) {
+          const wx = s * wx0;
+          const ux = (wx + xg) / (2 * xg);
+          const clz = (z) => Math.max(cz - zL, Math.min(cz + zL, z));
+          gablePanel(mb, {
+            apex: [cx + wx, yb + rise - 0.035, cz],
+            yFloor: STY,
+            edgeL: Math.hypot(rise, zL),
+            fwd: (v) => { const p = slope(1)(ux, v); return [p[0], p[1] - 0.035, clz(p[2])]; },
+            bwd: (v) => { const p = slope(-1)(ux, v); return [p[0], p[1] - 0.035, clz(p[2])]; },
+            mat: sMat,
+            tag: o.tag + '·封山'
+          });
+        }
+      }
+    }
     for (const s of [-1, 1]) {
       const x = cx + s * xg;
       const u = s > 0 ? 1 : 0;
@@ -696,6 +721,27 @@
     // 悬山为木山花 + 博风 + 悬鱼；硬山为砖砌山墙，封山只到墙体外皮，不出博风/悬鱼
     const gMat = o.gableMat || (hard ? 'plaster' : 'wood');
     const edgeL = Math.hypot(yApex - yb + up, ze);
+    // 墙顶封山：卷棚挑出山墙时，墙顶与山花板之间同样要补一层贴坡底板（见 gableRoof）
+    if (o.sew && o.sew.halfX != null && !hard) {
+      const STY = o.sew.topY, wx0 = Math.min(o.sew.halfX, xg - 0.05);
+      const zL = Math.min(o.sew.halfZ != null ? o.sew.halfZ : ze, ze - 0.02);
+      const sMat = o.sew.mat || gMat;
+      if (wx0 > 0.3 && zL > 0.3 && STY >= yb - 0.12) {
+        for (const s of [-1, 1]) {
+          const wx = s * wx0;
+          const yAt = (v) => yb + (yApex - yb) * curve(v) + up * Math.pow(1 - v, 1.6);
+          gablePanel(mb, {
+            apex: [cx + wx, yApex + rr - 0.035, cz],
+            yFloor: STY,
+            edgeL: Math.hypot(yApex - yb + up, zL),
+            fwd: (v) => [cx + wx, yAt(v) - 0.035, cz - Math.min(rr + (ze - rr) * (1 - v), zL)],
+            bwd: (v) => [cx + wx, yAt(v) - 0.035, cz + Math.min(rr + (ze - rr) * (1 - v), zL)],
+            mat: sMat,
+            tag: o.tag + '·封山'
+          });
+        }
+      }
+    }
     for (const s of [-1, 1]) {
       const x = cx + s * xg;
       // 轮廓必须贴着卷棚的凹曲屋面：前坡边线（檐→弧顶）→ 凸脊顶点 → 后坡边线（弧顶→檐）。

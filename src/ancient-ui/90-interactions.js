@@ -83,6 +83,8 @@
       return;
     }
     if (e.button !== 2) return;
+    // 一按右键（不是平移）就把画面正中锚成世界轴心：第一帧转起来之前先算好，画面不跳
+    if (!e.shiftKey) { state.pivotPending = true; pivotMark(true); }
     dragging = { x: e.clientX, y: e.clientY, pan: e.shiftKey, yaw: state.recipe.render.yaw, pitch: state.recipe.render.pitch, moved: false, yawMoved: false };
     canvas.classList.add('dragging');
     document.querySelectorAll('[data-view]').forEach((b) => b.classList.remove('on'));
@@ -155,6 +157,8 @@
     renderOrbit('视角');
   });
   window.addEventListener('mouseup', () => {
+    pivotMark(false);
+    state.pivotPending = false;
     if (bldDrag) {
       const whole = bldDrag.whole;
       bldDrag = null;
@@ -256,7 +260,7 @@
   // 双击画面 = 居中复位
   canvas.addEventListener('dblclick', () => {
     if (state.moveMode) { setStat('拖动模式下视角已锁定'); return; }
-    state.panX = state.panY = 0; viewAt('all');
+    state.panX = state.panY = 0; state.pivot = null; viewAt('all');
   });
 
   let raf = 0;

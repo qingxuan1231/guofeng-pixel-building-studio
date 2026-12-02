@@ -13,6 +13,9 @@
     view: 'all',
     refit: true,
     viewCenter: null,
+    // 旋转轴心（世界坐标 x,y,z）。平移后转动视角绕的是画面正中那个点，不是包围盒中心
+    pivot: null,
+    pivotPending: false,
     playing: false,
     moves: [],
     moveMode: false,

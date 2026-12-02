@@ -49,7 +49,9 @@
       viewport: [wrap.clientWidth || 1200, wrap.clientHeight || 800],
       fitExtent: fitExtentForPreview(),
       // 视角中心一旦定下就锁住：拖动物体只改世界坐标，不再让相机跟着新包围盒重新居中
-      centerPx: state.viewCenter
+      centerPx: state.viewCenter,
+      // 有轴心就交给内核每帧重投影：转动绕它，平移/缩放都不改它
+      centerWorld: state.pivot || null
     }, extra || {}));
   }
   // 从当前帧反算“画面正中对应的投影坐标”，后续所有帧都以它为锚点
@@ -137,4 +139,42 @@
       console.error(e);
       $('#stat').textContent = '渲染出错：' + e.message;
     }
+  }
+
+  /* ------------------------- 旋转轴心与中心十字 ------------------------- */
+  // 把「画面正中」反算成世界点：之后所有视角帧都以它为投影中心，转动就绕它转，
+  // 而不是绕包围盒中心（平移过的画面一转就往外甩的根因）。
+  function anchorPivot() {
+    const f = state.frame;
+    if (!f || !f.map || !f.map.ppm || !state.mesh) { state.pivot = null; return; }
+    const disp = (wrap.clientWidth || 1200) * state.zoom / 2;
+    const s = (f.w && disp) ? disp / f.w : 1;
+    let w = null;
+    try { w = unprojM(f.map, f.w / 2 - state.panX / s, f.h / 2 - state.panY / s); } catch (e) { w = null; }
+    if (!w || !isFinite(w.x) || !isFinite(w.z)) { state.pivot = null; return; }
+    // y 取反算出来的那一点（通常就是地面）：它和画面正中同一条视线，投影坐标一致，
+    // 换帧时画面不会上下跳；若硬改成建筑腰高，投影会整体下移一大截。
+    state.pivot = [w.x, isFinite(w.y) ? w.y : 0, w.z];
+    state.panX = 0; state.panY = 0;
+    pivotMark(true);
+  }
+
+  let pivotEl = null;
+  function pivotMark(on) {
+    if (!pivotEl) {
+      const ink = 'rgba(38,36,32,.55)';
+      const halo = '0 0 0 1px rgba(255,252,244,.85)';
+      const arm = (x, y, w, h) => '<i style="position:absolute;left:' + x + 'px;top:' + y + 'px;width:' + w + 'px;height:' + h + 'px;background:' + ink + ';box-shadow:' + halo + '"></i>';
+      pivotEl = document.createElement('div');
+      pivotEl.id = 'pivotMark';
+      pivotEl.style.cssText = 'position:absolute;left:50%;top:50%;width:0;height:0;pointer-events:none;z-index:7;opacity:.5;transition:opacity .18s ease';
+      pivotEl.innerHTML =
+        '<b style="position:absolute;left:-27px;top:-27px;width:54px;height:54px;border:1px dashed ' + ink + ';border-radius:50%;box-shadow:' + halo + ';box-sizing:border-box"></b>' +
+        arm(-21, -0.5, 12, 1) + arm(9, -0.5, 12, 1) + arm(-0.5, -21, 1, 12) + arm(-0.5, 9, 1, 12) +
+        '<i style="position:absolute;left:-2px;top:-2px;width:4px;height:4px;border-radius:50%;background:#b0422f;box-shadow:0 0 0 1px rgba(255,252,244,.95)"></i>' +
+        '<em style="position:absolute;left:-34px;top:32px;width:68px;font:10px/1.4 "Microsoft YaHei",sans-serif;font-style:normal;font-weight:400;letter-spacing:.08em;text-align:center;color:rgba(38,36,32,.6);text-shadow:0 0 2px rgba(255,252,244,.95),0 0 5px rgba(255,252,244,.85)">旋转中心</em>';
+      wrap.appendChild(pivotEl);
+    }
+    pivotEl.style.opacity = on ? '0.95' : '0.5';
+    return pivotEl;
   }

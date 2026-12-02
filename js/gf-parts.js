@@ -751,9 +751,10 @@
       const zEdge = dirFront ? o.z1 : o.z0;
       for (let i = 0; i < st; i++) {
         const d = (i + 1) * (h / st);
-        // 与台明立面留 2 cm、级与级之间也留 2 cm：这点缝在像素画里正好是一条踏步暗线，
-        // 反而比把台阶埋进台明更好读；埋进去会让两级、垂带、御路石的底面大量重合。
-        const za = zEdge + sgn * (i * 0.3 + 0.02);
+        // 每级往上一级（首级往台明）里压进 1.2 cm：原来级间与台明之间留的 2 cm 空缝
+        // 在像素画里会漏出底色，读成一串白裂缝；压进去后交界面被上一级的实体内包住，
+        // 既不留缝、也不产生共面重叠。
+        const za = zEdge + sgn * (i * 0.3 - 0.012);
         const zb = zEdge + sgn * ((i + 1) * 0.3);
         const zz0 = Math.min(za, zb), zz1 = Math.max(za, zb);
         // 每向下一级外放 1.5 cm：原来所有踏步同宽，侧面全在 x=±sw/2 这一张平面上互相重叠，
@@ -786,13 +787,7 @@
                     [x + 0.004, Math.max(0.03, topY - 0.01), zOut], [x - 0.004, Math.max(0.03, topY - 0.01), zOut], 'stoneDark', tag + '·踏跺缝');
           }
         }
-        // 垂带：往台阶里多压 2 cm、两端各外放 1.2 cm。
-        // 原来垂带内侧与台阶侧面、前后与台阶立面完全共面，两张面就在这几条边上抢深度。
-        // 顶段抬高 0.16 本是让它压在踏面上；台基低时这会把垂带顶出台面之上（baseH=0.35 时
-        // 顶段 peaking 到 0.393，比台面还高）——上缘一律按不超过台面收口。
-        for (const s of [-1, 1]) {
-          mb.box(s * (swI - 0.02), s * (swI + 0.26), 0, Math.min(h - d + 0.16, h - 0.02), zz0 - sgn * 0.012, zz1 + sgn * 0.012, 'slab', tag + '·垂带');
-        }
+        // （垂带不再一级一块，整条斜面统一在踏跺循环之后一次生成，见下）
         // 御路石：三级以上踏跺居中铺一条通长的斜板。
         // 原来只在最上一级放一块 marble，结果台面上凭空多出一个白色矩形；
         // 现在每一级都铺，连成一条从台明直落到底的白色石带，最低一级加云纹。
@@ -807,6 +802,36 @@
               mb.box(-pw / 2 + 0.06, pw / 2 - 0.06, h - d + 0.045, h - d + 0.061, qa, qa + 0.04, 'marbleB', tag + '·御路云纹');
             }
           }
+        }
+      }
+      // 垂带：从台明顶面一斜到底的一整条斜板。
+      // 原来是每一级一个「水平顶」盒子叠起来：顶边被切成锯齿，侧看成一条白拉链，
+      // 正面在台基立面上叠成一串台阶状亮块（低密度档尤其扎眼）。现在整条一张斜面 + 一副厚度，
+      // 两端压进台明/贴地，内外侧面与下端封头都闭合。
+      const swO = sw / 2 + (st - 1) * 0.015;
+      const zTop = zEdge - sgn * 0.012;
+      const zBot = zEdge + sgn * (st * 0.3);
+      const yTop = Math.min(h - 0.02, h);
+      const yBot = 0;
+      const nSeg = Math.max(1, Math.ceil(Math.abs(zBot - zTop) / 0.22));
+      const wyAt = (t) => yTop + (yBot - yTop) * t;
+      const wzAt = (t) => zTop + (zBot - zTop) * t;
+      // 内侧压在首级踏面里 1.2 cm（首级最窄，往下每级外放 1.5 cm 全被垂带盖住）：
+      // 垂带与踏步之间不留缝，也不会出现「一根斜梁浮在台阶旁边」的错读。
+      // 侧面做成从地面直上到斜面的整片象眼砌体（不是一条薄板）：踏步侧下方不再透空，
+      // 俯视时不会从垂带与踏步之间看到背景。
+      const xIn = sw / 2 - 0.012, xOut = swO + 0.26;
+      for (const s of [-1, 1]) {
+        const xa = Math.min(s * xIn, s * xOut);
+        const xb = Math.max(s * xIn, s * xOut);
+        for (let v = 0; v < nSeg; v++) {
+          const t0 = v / nSeg, t1 = (v + 1) / nSeg;
+          // 顶面：垂带石斜面
+          mb.quad([xa, wyAt(t0), wzAt(t0)], [xb, wyAt(t0), wzAt(t0)], [xb, wyAt(t1), wzAt(t1)], [xa, wyAt(t1), wzAt(t1)], 'slab', tag + '·垂带');
+          // 外侧象眼：落地三角形砌体
+          mb.quad([xb, 0, wzAt(t0)], [xb, 0, wzAt(t1)], [xb, wyAt(t1), wzAt(t1)], [xb, wyAt(t0), wzAt(t0)], 'stone', tag + '·象眼');
+          // 内侧同样落地（多数被踏步实体包住，留着保证闭合）
+          mb.quad([xa, 0, wzAt(t1)], [xa, 0, wzAt(t0)], [xa, wyAt(t0), wzAt(t0)], [xa, wyAt(t1), wzAt(t1)], 'stone', tag + '·象眼');
         }
       }
     }

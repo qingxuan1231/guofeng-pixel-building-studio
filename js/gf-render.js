@@ -354,6 +354,17 @@
     if (!isFinite(b.x0)) return { w: 8, h: 8, rgba: new Uint8ClampedArray(8 * 8 * 4) };
     const ps = makePersp(b, cam, o);
     const cdepth = ps ? ps.c[0] * cam.view[0] + ps.c[1] * cam.view[1] + ps.c[2] * cam.view[2] : 0;
+    // 旋转轴心：o.centerWorld 是世界坐标里的「绕它转」的点，每帧按当前 yaw/pitch 重新投影，
+    // 覆盖页面按上一帧算出的二维 centerPx —— 否则转动时轴心会在世界里漂，画面绕着包围盒中心甩。
+    if (o.centerWorld && o.centerWorld.length >= 3) {
+      const cw = o.centerWorld;
+      const dcw = cw[0] * cam.view[0] + cw[1] * cam.view[1] + cw[2] * cam.view[2];
+      const kcw = ps ? perspK(ps, dcw - cdepth) : 1;
+      o.centerPx = [
+        (cw[0] * cam.right[0] + cw[2] * cam.right[2]) * kcw,
+        -(cw[0] * cam.up[0] + cw[1] * cam.up[1] + cw[2] * cam.up[2]) * kcw
+      ];
+    }
 
     // 顶点投影
     const n = mesh.triCount * 3;
@@ -1195,6 +1206,17 @@
        * CPU 上投影 50 万个顶点。 */
       const view0 = cam.view, right0 = cam.right, up0 = cam.up;
       const cdepth = ps ? ps.c[0] * view0[0] + ps.c[1] * view0[1] + ps.c[2] * view0[2] : 0;
+      // 旋转轴心：o.centerWorld 是世界坐标里的「绕它转」的点，每帧按当前 yaw/pitch 重新投影，
+      // 覆盖页面按上一帧算出的二维 centerPx —— 否则转动时轴心会在世界里漂，画面绕着包围盒中心甩。
+      if (o.centerWorld && o.centerWorld.length >= 3) {
+        const cw = o.centerWorld;
+        const dcw = cw[0] * cam.view[0] + cw[1] * cam.view[1] + cw[2] * cam.view[2];
+        const kcw = ps ? perspK(ps, dcw - cdepth) : 1;
+        o.centerPx = [
+          (cw[0] * cam.right[0] + cw[2] * cam.right[2]) * kcw,
+          -(cw[0] * cam.up[0] + cw[1] * cam.up[1] + cw[2] * cam.up[2]) * kcw
+        ];
+      }
       let bx0, bx1, by0, by1;
       if (o.orbit) {
         const aspect = o.orbitAspect > 0 ? o.orbitAspect : 0;

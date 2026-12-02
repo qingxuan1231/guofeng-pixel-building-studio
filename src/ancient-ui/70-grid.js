@@ -163,6 +163,8 @@
     const fy = bb.y0 + (bb.y1 - bb.y0) * v.ny;
     // 视口填充后，f 就是舞台本身；v.k=1 对应画布刚好铺满舞台
     const scale = v.k;
+    // 视图按钮 = 重新取景，轴心作废，回到锁定视角中心
+    state.pivot = null;
     state.zoom = GF.clamp(2 * v.k, 0.5, 8);
     state.panX = -(fx - f.w / 2) * scale;
     state.panY = -(fy - f.h / 2) * scale;

@@ -14,6 +14,7 @@
     camRaf = requestAnimationFrame(() => {
       camRaf = 0;
       if (!state.mesh || state.playing) return;
+      if (state.pivotPending) { state.pivotPending = false; anchorPivot(); }
       const t0 = performance.now();
       state.frame = GF.render(state.mesh, orbitOpts());
       draw();

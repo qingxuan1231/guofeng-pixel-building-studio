@@ -367,7 +367,9 @@
         hard: hardG, wallHW: hwG,
         tile: r.tile, tileB: r.tileB, upturn: r.upturn * 0.8,
         plain: o.plain || o.cheap,
-        ridgeStyle: 'plain', beasts: 0, gableMat: r.wallMat, tag: '屋面'
+        ridgeStyle: 'plain', beasts: 0, gableMat: r.wallMat, tag: '屋面',
+        // 山墙平面：墙在 x=W/2-0.1 处、厚 0.22，外皮 W/2+0.01（封山板 / 歇山收山缝合用）
+        sew: { topY: top.topY, halfX: W / 2 + 0.01, halfZ: D / 2, mat: r.wallMat }
       });
       if (o.horseWall) {
         P.horseHeadWall(kbRoof, { cx: 0, z: D / 2 + 0.1, halfLen: W / 2 + 0.4, y0: top.topY - 0.3, yTop: top.topY + r.slope * (D / 2 + r.eave) * 0.8, steps: 3, depth: 0.3 });
