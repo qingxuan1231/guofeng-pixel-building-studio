@@ -640,7 +640,7 @@
       // 现在并成一圈断面，这些内部盖面一张都不生成。
       const rim = Math.max(0.05, h - 0.1), out = 0.05;
       loftRect(mb, cx, cz, [
-        { y: 0, w: W, d: D },                                        // 陡板底（落地不封底）
+        { y: -0.08, w: W, d: D },                                        // 陡板底（落地不封底）
         { y: rim, w: W, d: D, m: 'stoneDark' },                       // 陡板立面
         { y: rim, w: W + out * 2, d: D + out * 2, m: 'stoneDark' },   // 阶条石外挑
         { y: h, w: W + out * 2, d: D + out * 2, m: 'slab' },          // 阶条石立面
@@ -653,7 +653,7 @@
       // 乱石的块感交给材质砌缝（stoneDark / stone 的 mason 肌理），
       // 精档才补真石块，而且只补正面一张四边形（2 面），不再一块一个盒子（12 面）。
       loftRect(mb, cx, cz, [
-        { y: 0, w: W, d: D },
+        { y: -0.08, w: W, d: D },
         { y: h, w: W, d: D, m: 'stoneDark' },                // 台芯立面
         { y: h, w: W - 0.04, d: D - 0.04, m: 'stoneDark' }   // 台面压边
       ], tag);
@@ -680,67 +680,78 @@
         }
       }
     } else {
-      // 须弥座：六段线脚（圭脚—下枋—下枭—束腰—上枭—上枋）用一圈断面环 loft 连起来。
-      // 320 px/m 时 0.1 m 的线脚收分就是 32 px，盒子叠不出这层转折，但棱台叠棱台
-      // 会在每道接缝处多一对同高盖面 —— 那就是原来条纹闪烁的来源，现在整条断面
-      // 一气贯通，接缝处一张盖面也没有。
-      // 剖面线脚按 0.6 m 基准高设计（圭脚 0.12 / 下枋 0.26 / 下枭 0.33 / 莲花带 0.40 / 束腰 / 上枭 / 上枋）。
-      // 台基高被改到 0.6 m 以下时，原固定数值会把上枭/上枋顶出台面之上（台基“看起来更高”），
-      // 这正是“台基矮了露台反而高”的由来：统一按 h/0.6 比例压缩剖面，越低越矮，
-      // h ≥ 0.6 m 时 s=1，所有线脚与旧版完全一致，不影响任何既有形制。
-      const s = Math.min(1, h / 0.6), yb = s === 1 ? Math.max(0.5, h - 0.32) : 0.5 * s;
-      const rings = [
-        { y: 0, w: W, d: D },                                   // 圭脚底（落地不封底）
-        { y: 0.12 * s, w: W, d: D, m: 'stoneDark' },             // 圭脚
-        { y: 0.12 * s, w: W - 0.02, d: D - 0.02, m: 'stoneDark' },// 圭脚压边
-        { y: 0.26 * s, w: W - 0.10, d: D - 0.10, m: 'stone' },    // 下枋
-        { y: 0.33 * s, w: W - 0.20, d: D - 0.20, m: 'stone' },    // 下枭
-        // 下枭收这一段：低档兼作莲瓣带（原来是一排 26 cm 宽、2 cm 深的浅浮雕小盒，
-        // 40 档只有 0.8 px，纯属亚像素噪点），改成一圈浅色线脚，读起来是同一层意思。
-        { y: 0.40 * s, w: W - 0.34, d: D - 0.34, m: (o.lotus && det < 2) ? 'marble' : 'stoneDark' },
-        { y: yb, w: W - 0.34, d: D - 0.34, m: 'stoneDark' },      // 束腰（退进去的暗带）
-        { y: yb + 0.1 * s, w: W - 0.16, d: D - 0.16, m: 'stone' },// 上枭
-        { y: h, w: W - 0.06, d: D - 0.06, m: 'marble' }           // 上枋
-      ];
+      // 须弥座：断面按台基高 h 的比例分配（不再用固定厘米），保证每条线脚都有
+      // 真实落差。台基矮（民居台明 0.3–0.6m）时固定厘米剖面会被压成 2–7cm 落差，
+      // 在 8–24px/m 的实况密度下只有 0.2–1.7px，斜视时被采样成断续亮点，读成
+      // 「台基裂开 / 撕裂」；更糟的是矮台基时「上枭」和「上枋」同时落在 h 上，
+      // 中间那条 10cm 宽的汉白玉水平环正好压在台基顶棱，白亮断续线就贯穿整条顶边。
+      // 现在：1) 剖面按 h 比例，矮台基合并成四段、落差全部 ≥5cm；
+      //       2) 上枋改浅青石 stoneB，汉白玉只留给御路石 / 栏杆 / 汉白玉台基；
+      //       3) 底环落在 -0.08，埋进地面，不与 y=0 的透明场地共面。
+      const hh = Math.max(0.26, h);
+      const sd = hh >= 0.62;                       // 够高才画六段线脚
+      const prof = sd
+        ? [[0.00, 0.00], [0.18, 0.00], [0.18, 0.06], [0.40, 0.10],
+           [0.50, 0.14], [0.70, 0.16], [0.80, 0.10], [1.00, 0.04]]
+        : [[0.00, 0.00], [0.22, 0.00], [0.22, 0.08], [0.74, 0.12], [1.00, 0.04]];
+      const ringMat = sd
+        ? ['stoneDark', 'stoneDark', 'stoneDark', 'stone', 'stone', 'stoneDark', 'stone', 'stoneB']
+        : ['stoneDark', 'stoneDark', 'stoneDark', 'stoneDark', 'stoneB'];
+      const rings = prof.map((pr, i) => ({
+        y: i === 0 ? -0.08 : Math.min(h, hh * pr[0]),
+        w: W - pr[1] * 2, d: D - pr[1] * 2, m: ringMat[i]
+      }));
       loftRect(mb, cx, cz, rings, tag);
-      // 台面：上枋顶面一张板，铺装砌缝交给 slabTop 材质（逐像素算，任何密度下都稳定：
-      // 原来 320 档要铺 0.28 m 的石条、一块一个盒子，一块台基就上千面，且 8 mm 的缝
-      // 只有 2.6 px 宽，转视角时整片石缝在闪）。
-      const topW = W - 0.06, topD = D - 0.06;
-      capRect(mb, cx, cz, topW, topD, h, 'slabTop', tag + '·台面');
+      // 台面：上枋顶面一张板，铺装砌缝交给 slabTop 材质（逐像素算，任何密度都稳定）。
+      const topIns = prof[prof.length - 1][1];
+      capRect(mb, cx, cz, W - topIns * 2, D - topIns * 2, h, 'slabTop', tag + '·台面');
       if (det >= 2) {
-        // 束腰玛瑙柱：每 1.6 m 一道竖线。原来凸出 1.5 cm（12 面/根，常规密度 0.6 px），
-        // 改成贴面一张竖板（2 面），靠颜色读，不靠那点凹凸。
-        const xw = W / 2 - 0.34, zw = D / 2 - 0.34, off = 0.004, hw = 0.05;
-        const ya2 = 0.44 * s, yb2 = yb - 0.04 * s;
+        // 束腰玛瑙柱 / 角柱：贴面一张竖板（2 面），靠颜色读，不靠那点凹凸。
+        // 外移 2cm：原来只凸 4mm，在 8–24px/m 下是亚像素、还与束腰共面，斜视时闪成虚线。
+        const waistIns = sd ? 0.16 : 0.12;
+        const xw = W / 2 - waistIns, zw = D / 2 - waistIns, off = 0.02, hw = 0.05;
+        const ya2 = (sd ? 0.52 : 0.28) * hh, yb2 = (sd ? 0.78 : 0.70) * hh;
+        const yA = Math.min(ya2, yb2 - 0.05), yB = yb2;
         for (let x = o.x0 + 0.6; x <= o.x1 - 0.6; x += 1.6) {
-          mb.quad([x - hw, ya2, cz + zw + off], [x + hw, ya2, cz + zw + off],
-                  [x + hw, yb2, cz + zw + off], [x - hw, yb2, cz + zw + off], 'stone', tag + '·玛瑙柱');
-          mb.quad([x + hw, ya2, cz - zw - off], [x - hw, ya2, cz - zw - off],
-                  [x - hw, yb2, cz - zw - off], [x + hw, yb2, cz - zw - off], 'stone', tag + '·玛瑙柱');
+          mb.quad([x - hw, yA, cz + zw + off], [x + hw, yA, cz + zw + off],
+                  [x + hw, yB, cz + zw + off], [x - hw, yB, cz + zw + off], 'stone', tag + '·玛瑙柱');
+          mb.quad([x + hw, yA, cz - zw - off], [x - hw, yA, cz - zw - off],
+                  [x - hw, yB, cz - zw - off], [x + hw, yB, cz - zw - off], 'stone', tag + '·玛瑙柱');
         }
         for (let z = o.z0 + 0.6; z <= o.z1 - 0.6; z += 1.6) {
-          mb.quad([cx + xw + off, ya2, z - hw], [cx + xw + off, ya2, z + hw],
-                  [cx + xw + off, yb2, z + hw], [cx + xw + off, yb2, z - hw], 'stone', tag + '·玛瑙柱');
-          mb.quad([cx - xw - off, ya2, z + hw], [cx - xw - off, ya2, z - hw],
-                  [cx - xw - off, yb2, z - hw], [cx - xw - off, yb2, z + hw], 'stone', tag + '·玛瑙柱');
+          mb.quad([cx + xw + off, yA, z - hw], [cx + xw + off, yA, z + hw],
+                  [cx + xw + off, yB, z + hw], [cx + xw + off, yB, z - hw], 'stone', tag + '·玛瑙柱');
+          mb.quad([cx - xw - off, yA, z + hw], [cx - xw - off, yA, z - hw],
+                  [cx - xw - off, yB, z - hw], [cx - xw - off, yB, z + hw], 'stone', tag + '·玛瑙柱');
         }
-        // 四角角柱：转角一根石柱。原来是 8 cm 见方的盒子（只凸出 1 cm，还是亚像素），
-        // 现在每个转角两个贴面（各 2 面），示意柱身即可，总共 16 个三角面。
-        const pw = 0.09, cOff = 0.004;
+        // 四角角柱：每个转角两个贴面（各 2 面），示意柱身即可。
+        const pw = 0.09, cOff = 0.02;
         for (const sx of [-1, 1]) {
           for (const sz of [-1, 1]) {
             const px = cx + sx * xw, pz = cz + sz * zw;
             const u0 = px - sx * pw;
-            mb.quad([u0, 0.40 * s, pz + sz * cOff], [px, 0.40 * s, pz + sz * cOff],
-                    [px, yb + 0.02 * s, pz + sz * cOff], [u0, yb + 0.02 * s, pz + sz * cOff], 'marble', tag + '·角柱');
+            mb.quad([u0, yA, pz + sz * cOff], [px, yA, pz + sz * cOff],
+                    [px, yB, pz + sz * cOff], [u0, yB, pz + sz * cOff], 'marble', tag + '·角柱');
             const v0 = pz - sz * pw;
-            mb.quad([px + sx * cOff, 0.40 * s, v0], [px + sx * cOff, 0.40 * s, pz],
-                    [px + sx * cOff, yb + 0.02 * s, pz], [px + sx * cOff, yb + 0.02 * s, v0], 'marble', tag + '·角柱');
+            mb.quad([px + sx * cOff, yA, v0], [px + sx * cOff, yA, pz],
+                    [px + sx * cOff, yB, pz], [px + sx * cOff, yB, v0], 'marble', tag + '·角柱');
           }
         }
       }
     }
+
+    // 台芯：一块藏在断面壳里的实体。原来台基是空壳，斜视漏掉一条侧板就直接透出
+    // 透明场地，读成一道白裂缝；有了台芯，任何亚像素缝隙后面都有石面。
+    if (h > 0.12) {
+      const cw = Math.max(0.2, W / 2 - 0.4), cd = Math.max(0.2, D / 2 - 0.4);
+      const cx0 = cx - cw, cx1 = cx + cw, cz0 = cz - cd, cz1 = cz + cd;
+      const cy0 = -0.08, cy1 = h - 0.02;
+      mb.quad([cx0, cy0, cz1], [cx1, cy0, cz1], [cx1, cy1, cz1], [cx0, cy1, cz1], 'stoneDark', tag + '·台芯');
+      mb.quad([cx1, cy0, cz0], [cx0, cy0, cz0], [cx0, cy1, cz0], [cx1, cy1, cz0], 'stoneDark', tag + '·台芯');
+      mb.quad([cx1, cy0, cz1], [cx0, cy0, cz1], [cx0, cy1, cz1], [cx1, cy1, cz1], 'stoneDark', tag + '·台芯');
+      mb.quad([cx0, cy0, cz0], [cx0, cy0, cz1], [cx0, cy1, cz1], [cx0, cy1, cz0], 'stoneDark', tag + '·台芯');
+    }
+
 
     // 踏跺（含垂带石）：front = +z（与门、匾额同一面），back = -z
     const st = o.steps || 0;
