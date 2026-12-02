@@ -322,8 +322,14 @@
     function fitExtent() {
       const d = dirVec(S.yaw, S.pitch);
       _fwd.copy(d).multiplyScalar(-1);
-      _right.crossVectors(_fwd, _WUP);
-      if (_right.lengthSq() < 1e-6) _right.set(1, 0, 0);
+      // 俯角逼近 90° 时 fwd 与世界上向量平行，叉积退化成 0 向量。
+      // 原来用固定 (1,0,0) 兜底，等于在最高俯角悄悄把相机横滚了一下：
+      // 取景的横/竖半宽换了一套基准，画面上就是「89->90 突然放大」。
+      // 右向量的极限就是 (cosθ,0,-sinθ)，直接按 yaw 取，与 89.99° 完全连续。
+      {
+        const th = (S.yaw * Math.PI) / 180;
+        _right.set(Math.cos(th), 0, -Math.sin(th));
+      }
       _right.normalize();
       _upc.crossVectors(_right, _fwd).normalize();
       let maxU = 0, maxV = 0;

@@ -482,6 +482,28 @@
       oy = H * 0.5 - ccy * ppm;
     }
 
+    // 固定取景窗（页面给了 fitExtent、又不走视口/轨道帧时）：
+    // 画幅 = 锁定世界窗 × 像素密度，不再每帧跟着当前投影包围盒重新适配。
+    // 转视角、改俯角时主体大小恒定，只有内容在窗里动，不会一拖就放大/缩小。
+    if (!o.orbit && !(o.viewport && o.viewport.length === 2) && o.fitExtent && o.fitExtent.length === 2) {
+      const ext2 = o.fitExtent;
+      const fw2 = Math.max(1, ext2[0]), fh2 = Math.max(1, ext2[1]);
+      let target2 = o.ppm > 0 ? o.ppm : ppm;
+      let tw = Math.ceil(fw2 * target2) + pad * 2;
+      let th = Math.ceil(fh2 * target2) + pad * 2;
+      if (o.maxPixels && tw * th > o.maxPixels) {
+        const k2 = Math.sqrt(o.maxPixels / (tw * th));
+        target2 = Math.max(1, target2 * k2);
+        tw = Math.ceil(fw2 * target2) + pad * 2;
+        th = Math.ceil(fh2 * target2) + pad * 2;
+      }
+      ppm = target2; W = tw; H = th;
+      const ccx = Array.isArray(o.centerPx) ? o.centerPx[0] : (bx0 + bx1) * 0.5;
+      const ccy = Array.isArray(o.centerPx) ? o.centerPx[1] : (by0 + by1) * 0.5;
+      ox = W * 0.5 - ccx * ppm;
+      oy = H * 0.5 - ccy * ppm;
+    }
+
     /* 像素风（绝大多数情况）不画水墨，只勾线 + 压暗转折：
      * 这时不再分配 shadeIdx / 两张 W*H 遮罩，勾线直接单趟落墨。
      * 大图（320 档能到 90M 像素）上这几张表就是 300 MB 级的白拿内存和一次全图扫描。 */
@@ -1352,6 +1374,28 @@
         ox = W * 0.5 - ccx * ppm;
         oy = H * 0.5 - ccy * ppm;
       }
+
+        // 固定取景窗（页面给了 fitExtent、又不走视口/轨道帧时）：
+        // 画幅 = 锁定世界窗 × 像素密度，不再每帧跟着当前投影包围盒重新适配。
+        // 转视角、改俯角时主体大小恒定，只有内容在窗里动，不会一拖就放大/缩小。
+        if (!o.orbit && !(o.viewport && o.viewport.length === 2) && o.fitExtent && o.fitExtent.length === 2) {
+          const ext2 = o.fitExtent;
+          const fw2 = Math.max(1, ext2[0]), fh2 = Math.max(1, ext2[1]);
+          let target2 = o.ppm > 0 ? o.ppm : ppm;
+          let tw = Math.ceil(fw2 * target2) + pad * 2;
+          let th = Math.ceil(fh2 * target2) + pad * 2;
+          if (o.maxPixels && tw * th > o.maxPixels) {
+            const k2 = Math.sqrt(o.maxPixels / (tw * th));
+            target2 = Math.max(1, target2 * k2);
+            tw = Math.ceil(fw2 * target2) + pad * 2;
+            th = Math.ceil(fh2 * target2) + pad * 2;
+          }
+          ppm = target2; W = tw; H = th;
+          const ccx = Array.isArray(o.centerPx) ? o.centerPx[0] : (bx0 + bx1) * 0.5;
+          const ccy = Array.isArray(o.centerPx) ? o.centerPx[1] : (by0 + by1) * 0.5;
+          ox = W * 0.5 - ccx * ppm;
+          oy = H * 0.5 - ccy * ppm;
+        }
 
       /* 深度范围：用包围盒 8 个角点，保守覆盖全部几何 */
       let zmin = 1e9, zmax = -1e9;

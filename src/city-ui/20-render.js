@@ -24,6 +24,12 @@
     // 完整帧的原生尺寸记下来：转向时轻量帧像素少，但画布 CSS 尺寸仍锁在这个尺寸，
     // 不会因为轻量帧变小而在舞台上突然缩成一小块。
     state.viewW = f.w; state.viewH = f.h;
+    // 轻量帧用同一取景窗，只是像素密度按预算等比降到 lightK：
+    // 画幅等比缩小、显示时再按 viewW/f.w 放大回去 —— 屏上比例与完整帧一模一样，
+    // 松手/按下都不会"抽一下"，拖动过程也不跟着俯角缩放。
+    state.orbitBasePPM = (f.map && f.map.ppm) || state.city.render.ppm;
+    const bud = Math.min(previewBudget(), 1200000);
+    state.lightK = Math.min(1, Math.sqrt(bud / Math.max(1, f.w * f.h)));
     const cap = 1050000;
     if (f.w * f.h <= cap) {
       state.lightFrame = [f.w, f.h];
@@ -41,7 +47,9 @@
     const r = state.city.render;
     const key = [r.pitch, r.persp == null ? 1 : r.persp, state.mesh.triCount].join('|');
     if (state.fitKey !== key) {
-      state.fitExtent = GF.fitExtents(state.mesh, { pitch: r.pitch, persp: r.persp == null ? 1 : r.persp });
+      // margin 显式给 1.08：scan 24 个朝向取最大投影宽高，再留 8% 余量。
+      // 于是这个窗和朝向无关，转视角时主体在画里的比例恒定（不再越转越大/越小）
+      state.fitExtent = GF.fitExtents(state.mesh, { pitch: r.pitch, persp: r.persp == null ? 1 : r.persp, margin: 1.08 });
       state.fitKey = key;
     }
     return state.fitExtent;
@@ -64,6 +72,8 @@
       // 完整预览也设一个宽松硬上限：64px/m 时整城帧能到几千万像素，
       // 不加保护 CPU 光栅会卡死。正常档位远够不到这个上限。
       if (!(extra && extra.light)) o.maxPixels = PREVIEW_HARD_CAP;
+      // 固定取景窗：画幅由「窗 × 像素密度」决定，俯角/转角只换内容不换比例
+      o.fitExtent = fitExtentForPreview();
       // 拖动/滑杆过程中的轻量帧才按屏幕像素预算降档
       if (extra && extra.light) o.maxPixels = previewBudget();
     }
@@ -116,15 +126,17 @@
     if (!f) return;
     // 像素视图：画布按完整帧的原生像素显示，1 帧像素 = 1 CSS 像素，滚轮只放大 CSS，
     // 不再把高密度帧压回舞台宽度，导致 44px/m 看起来像 5px/m。
-    const scale = state.zoom;
-    const bw = state.viewW || f.w, bh = state.viewH || f.h;
+    // 轻量帧像素尺寸比完整帧小（只降密度），CSS 要按 viewW/f.w 放大回完整帧的尺寸；
+    // 完整帧时 viewW === f.w，scale 就是 state.zoom
+    const scale = state.zoom * (state.viewW ? state.viewW / f.w : 1);
+    const bw = f.w * scale, bh = f.h * scale;
     // 平移限制：画布显示多大就只能在多出来的那点里挪，绝不允许把城挪出画面、露出纸底
-    const overX = Math.max(0, (bw * scale - wrap.clientWidth) / 2);
-    const overY = Math.max(0, (bh * scale - wrap.clientHeight) / 2);
+    const overX = Math.max(0, (bw - wrap.clientWidth) / 2);
+    const overY = Math.max(0, (bh - wrap.clientHeight) / 2);
     state.panX = GF.clamp(state.panX, -overX, overX);
     state.panY = GF.clamp(state.panY, -overY, overY);
-    canvas.style.width = (bw * scale) + 'px';
-    canvas.style.height = (bh * scale) + 'px';
+    canvas.style.width = bw + 'px';
+    canvas.style.height = bh + 'px';
     canvas.style.transform = `translate(calc(-50% + ${state.panX}px), calc(-50% + ${state.panY}px))`;
   }
 
@@ -137,20 +149,15 @@
     const t0 = performance.now();
     let o;
     if (orbit) {
-      // 转向 / 俯角都走视口尺寸的轻量帧：画布始终铺满舞台，取景按全朝向最大范围锁定
-      o = renderOpts(null, null, true, {
-        orbit: true,
-        outline: false,
-        style: 'pixel',
-        light: true,
-        // 固定画幅，但不锁死像素密度：让内核每帧把当前投影包围盒重新适配进这格画幅，
-        // 主体在画面里的占比保持恒定，转多大角度都不会突然缩放。
-        // （锁死 orbitPPM 时，yaw 变大投影变窄，主体会缩成一小块，松手换完整帧又突然变大）
-        orbitFrame: state.lightFrame,
-        // 粘滞档位：传给内核上一帧的整数 ppm，旋转方向改变或绕边界小幅抖动时保持档位，
-        // 避免 fit 在整数边界横跳导致 ppm 硬切、像素网格闪动
-        orbitStickPPM: state.orbitStickPPM || 0
-      });
+      // 转向 / 俯角：同一取景窗 + 按预算等比降密度（不是另一套格画幅），
+      // 因为密度是"完整帧密度 × lightK"，不会出现整数 ppm 跳档，屏上比例与完整帧一致
+      const k = state.lightK > 0 && state.lightK < 1 ? state.lightK : 1;
+      const base = state.orbitBasePPM || state.city.render.ppm;
+      o = renderOpts(Math.max(1, base * k), null, true);
+      o.outline = false;
+      // 密度已按预算降过，别再让内核对像素数二次压密度。
+      // 注意：内核的 o.light 是光照向量，不能当"轻量档"开关用（写 true 会让明暗算成 NaN）
+      o.maxPixels = 6000000;
     } else {
       o = renderOpts(null, null, true);
     }
