@@ -103,6 +103,9 @@
       // 中缝：两扇对开之间留了 3cm×2 的门缝，用黑色门缝条填上，不再透出院墙后面的天空
       mb.box(-0.03, 0.03, 0.1, 0.1 + fh, z - 0.05, z + 0.05, 'woodDark', tag + '·门缝');
     }
+    // 门槛石：门扇下沿离地 0.10m（门槛高度），下面原本是空的，0° 正视就是门脚悬空一条缝；
+    // 补一道通宽石门槛，底沿压进地面 2cm，顶沿咬住门扇下沿 2cm，门上不再和地面线断开。
+    mb.box(-(g / 2 + 0.06), g / 2 + 0.06, -0.02, 0.12, z - d / 2 - 0.01, z + d / 2 + 0.01, 'stone', tag + '·门槛');
     // 隔墙门顶（垂花 / 仪门小屋顶）
     if (o.roof !== false && !r.cut.roof) {
       GF.roofs.build(mb, {
@@ -190,6 +193,9 @@
       mb.boxC(sx * ringX, gz + 0.11, 0.22, 0.06, ringYc - 0.06, ringYc + 0.06, 'gold', '门环');
     }
     mb.boxC(0, gz + 0.05, 0.06, 0.09, leafY0, leafY1, 'woodDark', '门缝');
+    // 门槛石：门扇下沿 0.25m（清式门槛高）以下原本是空档，0° 正视时门脚悬在地线之上一条缝。
+    // 补一道通宽石门槛：底沿压进地面 2cm，顶沿咬住门扇下沿 1cm，正视门脚直接坐在地面上。
+    mb.box(-(halfG + 0.06), halfG + 0.06, -0.02, leafY0 + 0.01, gz - 0.07, gz + 0.14, 'stone', '门槛');
     mb.box(-(colX + 0.1), colX + 0.1, lintY0, lintY1, gz - 0.12, gz + 0.12, 'wood', '门楣');
     P.plaque(mb, { dir: 'front', at: gz + 0.16, uc: 0, vc: lintY0 - 0.12, w: Math.max(0.6, Math.min(1.15, gateW - 0.5)), h: 0.38, chars: 2 });
     if (!r.cut.roof) {

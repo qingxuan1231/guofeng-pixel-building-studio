@@ -334,7 +334,7 @@
     const yaw = o.yaw == null ? 45 : o.yaw;
     const pad = o.pad == null ? 8 : o.pad;
     const pal = GF.palette(o.palette || 'qingya');
-    const cam = camera(yaw, pitch);
+    const cam = camera(yaw, GF.effPitch(pitch, mesh));
     let light = o.light || pal.light;
     // 可调光照方位：绕 Y 轴旋转光向量，方位角同时驱动明暗分面与投影方向
     if (o.sunAz != null && isFinite(o.sunAz)) {
@@ -1208,7 +1208,7 @@
       const yaw = o.yaw == null ? 45 : o.yaw;
       const pad = o.pad == null ? 8 : o.pad;
       const pal = GF.palette(o.palette || 'qingya');
-      const cam = camera(yaw, pitch);
+      const cam = camera(yaw, GF.effPitch(pitch, mesh));
       let light = o.light || pal.light;
       if (o.sunAz != null && isFinite(o.sunAz)) {
         const hh = Math.sqrt(light[0] * light[0] + light[2] * light[2]) || 1;
@@ -1683,7 +1683,7 @@
       ? Array.from({ length: 24 }, (_, i) => i * 15)
       : [((o.yaw % 360) + 360) % 360];
     for (const yaw of yaws) {
-      const cam = camera(yaw, pitch);
+      const cam = camera(yaw, GF.effPitch(pitch, mesh));
       const ps = makePersp(b, cam, psOpts);
       const cdepth = ps ? ps.c[0] * cam.view[0] + ps.c[1] * cam.view[1] + ps.c[2] * cam.view[2] : 0;
       let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;

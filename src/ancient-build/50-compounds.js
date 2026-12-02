@@ -249,6 +249,8 @@
     }
     // 中缝：两扇对开各退 3cm，中间黑色门缝条闭合，不再露空
     mb.box(gateX - 0.03, gateX + 0.03, 0.1, 2.3, zF - 0.06, zF + 0.06, 'woodDark', '宅门·缝');
+    // 门槛石：门扇下沿离地 0.10m 的空档填实（同院门做法），0° 正视门脚不悬空
+    mb.box(gateX - gateW / 2 - 0.06, gateX + gateW / 2 + 0.06, -0.02, 0.12, zF - 0.21, zF + 0.21, 'stone', '宅门·门槛');
     if (!r.cut.roof) {
       GF.roofs.build(mb, {
         cx: gateX, cz: zF, x0: gateX - gateW / 2 - 0.7, x1: gateX + gateW / 2 + 0.7, z0: zF - 0.9, z1: zF + 0.9,

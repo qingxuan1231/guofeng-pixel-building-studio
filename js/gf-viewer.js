@@ -309,7 +309,8 @@
     };
 
     function dirVec(yaw, pitch) {
-      const th = (yaw * Math.PI) / 180, ph = (pitch * Math.PI) / 180;
+      // 与出图同一套俯角下限：有地面时 0° 会把地面压成一条线（见 GF.effPitch）
+      const th = (yaw * Math.PI) / 180, ph = (GF.effPitch(pitch, S.mesh) * Math.PI) / 180;
       return _d.set(Math.sin(th) * Math.cos(ph), Math.sin(ph), Math.cos(th) * Math.cos(ph));
     }
     // 每帧复用的向量：120fps 下别每帧 new

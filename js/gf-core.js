@@ -750,4 +750,26 @@
       mb.tri(a, r0[j], r0[i], mat, tag);
     }
   };
+
+  /* ---------------- 俯角下限：0° 时地面在画面上会退化成一条线 ---------------- */
+  // 场地（tag 'ground'）是纯水平的铺装面。眼睛正好贴着它看（俯角 0°）时，它与视线共面，
+  // 屏幕上的竖直投影为 0，整块地面缩成一条线，建筑看着像悬在纸上、够不着地平线。
+  // 只要模型里带地面，就把渲染用的俯角抬到 PITCH_FLOOR（1.2°）：这个角度差肉眼几乎看不出来，
+  // 但地面能铺成一条有厚度的带，建筑就明确地站在它上面了。
+  GF.PITCH_FLOOR = 1.8;
+  GF.hasGroundFaces = function (mesh) {
+    if (!mesh || !mesh.tag) return false;
+    if (mesh._hasGround == null) {
+      let has = false;
+      const t = mesh.tag;
+      for (let i = 0; i < t.length; i++) { if (t[i] === 'ground') { has = true; break; } }
+      mesh._hasGround = has;
+    }
+    return mesh._hasGround;
+  };
+  GF.effPitch = function (pitch, mesh) {
+    const p = pitch == null ? 30 : +pitch;
+    if (!isFinite(p)) return 30;
+    return GF.hasGroundFaces(mesh) && p < GF.PITCH_FLOOR ? GF.PITCH_FLOOR : p;
+  };
 })(typeof window !== 'undefined' ? window : globalThis);

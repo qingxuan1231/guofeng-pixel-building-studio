@@ -25,6 +25,24 @@
     };
     const [mA, mB] = mats[r.env.ground] || mats.stone;
     const cell = 1.2;
+    // 场地台帮：铺装顶面是水平面，俯角一接近 0°（正对着看）它在画面上就退化成一条线，
+    // 整块场地从画面里“消失”，建筑看着像悬在纸上、够不着地平线。补一圈 0.35 m 高的
+    // 台帮（竖直面正对镜头，任何俯角都看得见）：低俯角时它是场地边沿的厚度，
+    // 高俯角时是场地的一圈石活。顶面压到 -0.04（藏进铺装层），避免与砖面共面闪烁。
+    const SKH = 0.35, SKT = 0.18, SKT0 = -0.04;
+    const skMat = mB || mA;
+    const skirt = (tag) => {
+      mb.box(-S, S, -SKH, SKT0, S - SKT, S, skMat, tag);            // 近侧（+z）
+      mb.box(-S, S, -SKH, SKT0, -S, -S + SKT, skMat, tag);          // 远侧（-z）
+      mb.box(S - SKT, S, -SKH, SKT0, -S + SKT, S - SKT, skMat, tag);  // 右（+x）
+      mb.box(-S, -S + SKT, -SKH, SKT0, -S + SKT, S - SKT, skMat, tag); // 左（-x）
+    };
+    skirt('ground');
+    // 铺装垫层：一条整块的底面（贴着砖块底面再往下 0.06 m）。极低俯角时一行方砖的
+    // 竖直投影不到 1 个像素，光栅化会漏掉整行，砖层看起来是一条条带空隙的斑马纹；
+    // 垫层是一整张面，投影始终连续，漏掉的缝里露出的就是它，不会漏到纸面/网格底纹。
+    mb.quad([-(S - 0.2), -0.06, -(S - 0.2)], [-(S - 0.2), -0.06, S - 0.2],
+      [S - 0.2, -0.06, S - 0.2], [S - 0.2, -0.06, -(S - 0.2)], mA, 'ground');
     const fill = (u0, u1, v0, v1, tag) => {
       // u 沿 x、v 沿 z；水面单独由 fillWater 处理
       const nu = Math.max(0, Math.round((u1 - u0) / cell));

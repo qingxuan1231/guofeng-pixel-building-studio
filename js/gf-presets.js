@@ -50,7 +50,7 @@
     cut: { front: false, back: false, left: false, right: false, roof: false },
     interior: [],
     env: {
-      showGround: false,
+      showGround: true,
       groundType: 'plain', ground: 'stone', groundSize: 13,
       waterW: 6, waterSide: 'front',
       trees: ['pine'],
