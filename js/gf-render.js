@@ -422,8 +422,8 @@
       W = Math.max(16, Math.floor(o.orbitFrame[0]));
       H = Math.max(16, Math.floor(o.orbitFrame[1]));
       const ext = o.fitExtent && o.fitExtent.length === 2 ? o.fitExtent : null;
-      const bw = ext ? Math.max(1, ext[0]) : Math.max(1, bx1 - bx0);
-      const bh = ext ? Math.max(1, ext[1]) : Math.max(1, by1 - by0);
+      const bw = (ext ? Math.max(1, ext[0]) : Math.max(1, bx1 - bx0)) * (o.canvasK > 0 ? Number(o.canvasK) : 1); // 轻量帧与完整帧同画幅（含 K）
+      const bh = (ext ? Math.max(1, ext[1]) : Math.max(1, by1 - by0)) * (o.canvasK > 0 ? Number(o.canvasK) : 1);
       // 自适应密度取整为整数 px/m，居中偏移钉在整数像素：
       // 像素块严格落在整数网格上，旋转时不会因小数 ppm 造成亚像素相位漂移、图案“流水闪动”。
       // 粘滞迟滞：fit 在上一档位 ±0.7 内来回抖时保持当前档，只在真正离开后才换挡，
@@ -461,14 +461,17 @@
       const ext = o.fitExtent && o.fitExtent.length === 2 ? o.fitExtent : [bx1 - bx0, by1 - by0];
       const fw = Math.max(1, ext[0]), fh = Math.max(1, ext[1]);
       let target = o.ppm > 0 ? o.ppm : ppm;
-      let tw = Math.ceil(fw * target) + pad * 2;
-      let th = Math.ceil(fh * target) + pad * 2;
+      // 画幅倍率：画布覆盖的世界比「刚好框住主体」再大一圈，四边留出可看的场地，
+      // 平移才有真余量（K=1 就是刚好框住主体）
+      const K = o.canvasK > 0 ? Number(o.canvasK) : 1;
+      let tw = Math.ceil(fw * K * target) + pad * 2;
+      let th = Math.ceil(fh * K * target) + pad * 2;
       if (tw / th < A) tw = Math.ceil(th * A); else th = Math.ceil(tw / A);
       if (o.maxPixels && tw * th > o.maxPixels) {
         const k = Math.sqrt(o.maxPixels / (tw * th));
         target = Math.max(1, target * k);
-        tw = Math.ceil(fw * target) + pad * 2;
-        th = Math.ceil(fh * target) + pad * 2;
+        tw = Math.ceil(fw * K * target) + pad * 2;
+        th = Math.ceil(fh * K * target) + pad * 2;
         if (tw / th < A) tw = Math.ceil(th * A); else th = Math.ceil(tw / A);
       }
       ppm = target;
@@ -1293,8 +1296,8 @@
         W = Math.max(16, Math.floor(o.orbitFrame[0]));
         H = Math.max(16, Math.floor(o.orbitFrame[1]));
         const ext = o.fitExtent && o.fitExtent.length === 2 ? o.fitExtent : null;
-        const bw = ext ? Math.max(1, ext[0]) : Math.max(1, bx1 - bx0);
-        const bh = ext ? Math.max(1, ext[1]) : Math.max(1, by1 - by0);
+        const bw = (ext ? Math.max(1, ext[0]) : Math.max(1, bx1 - bx0)) * (o.canvasK > 0 ? Number(o.canvasK) : 1); // 轻量帧与完整帧同画幅（含 K）
+        const bh = (ext ? Math.max(1, ext[1]) : Math.max(1, by1 - by0)) * (o.canvasK > 0 ? Number(o.canvasK) : 1);
         // 自适应密度取整为整数 px/m，居中偏移钉在整数像素：
         // 像素块严格落在整数网格上，旋转时不会因小数 ppm 造成亚像素相位漂移、图案“流水闪动”。
         // 粘滞迟滞：fit 在上一档位 ±0.7 内来回抖时保持当前档，只在真正离开后才换挡，
@@ -1331,14 +1334,15 @@
         const ext = o.fitExtent && o.fitExtent.length === 2 ? o.fitExtent : [bx1 - bx0, by1 - by0];
         const fw = Math.max(1, ext[0]), fh = Math.max(1, ext[1]);
         let target = o.ppm > 0 ? o.ppm : ppm;
-        let tw = Math.ceil(fw * target) + pad * 2;
-        let th = Math.ceil(fh * target) + pad * 2;
+        const K = o.canvasK > 0 ? Number(o.canvasK) : 1;
+        let tw = Math.ceil(fw * K * target) + pad * 2;
+        let th = Math.ceil(fh * K * target) + pad * 2;
         if (tw / th < A) tw = Math.ceil(th * A); else th = Math.ceil(tw / A);
         if (o.maxPixels && tw * th > o.maxPixels) {
           const k = Math.sqrt(o.maxPixels / (tw * th));
           target = Math.max(1, target * k);
-          tw = Math.ceil(fw * target) + pad * 2;
-          th = Math.ceil(fh * target) + pad * 2;
+          tw = Math.ceil(fw * K * target) + pad * 2;
+          th = Math.ceil(fh * K * target) + pad * 2;
           if (tw / th < A) tw = Math.ceil(th * A); else th = Math.ceil(tw / A);
         }
         ppm = target;

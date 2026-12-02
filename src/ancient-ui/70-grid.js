@@ -161,36 +161,41 @@
     const bb = state.bbox || { x0: 0, y0: 0, x1: f.w, y1: f.h };
     const fx = bb.x0 + (bb.x1 - bb.x0) * v.nx;
     const fy = bb.y0 + (bb.y1 - bb.y0) * v.ny;
-    // 视口填充后，f 就是舞台本身；v.k=1 对应画布刚好铺满舞台
+    // 视口填充后，画布显示宽 = 舞台宽 × (zoom/2)；v.k=1 即 zoom=2，整幅铺满舞台
     const scale = v.k;
     // 视图按钮 = 重新取景，轴心作废，回到锁定视角中心
     state.pivot = null;
-    state.zoom = GF.clamp(2 * v.k, 0.5, 8);
-    state.panX = -(fx - f.w / 2) * scale;
-    state.panY = -(fy - f.h / 2) * scale;
-    // 全景：画布小于舞台时把平移夹在留白内，保证整幅画面不被舞台边缘切到
-    if (state.view === 'all') {
-      const bx = Math.max(0, (wrap.clientWidth - f.w * scale) / 2);
-      const by = Math.max(0, (wrap.clientHeight - f.h * scale) / 2);
-      state.panX = GF.clamp(state.panX, -bx, bx);
-      state.panY = GF.clamp(state.panY, -by, by);
-    }
+    // 下限锁在 2（= 整幅刚好铺满舞台）：再小就会露出画布边界外的纸底
+    state.zoom = GF.clamp(2 * v.k, 2, 8);
+    // 帧像素 → 屏幕像素的真实系数：显示宽 ÷ 帧宽 = 舞台宽 × (zoom/2) ÷ f.w
+    const K = state.canvasK || 1;
+    state.panX = -(fx - f.w / 2) * ((wrap.clientWidth || 1200) * K * v.k / f.w);
+    state.panY = -(fy - f.h / 2) * ((wrap.clientHeight || 800) * K * v.k / f.h);
+    // 全景（k=1）就是整幅铺满舞台，不允许平移：直接归零，避免露出纸底
+    if (state.view === 'all') { state.panX = 0; state.panY = 0; }
     layout();
   }
 
   function layout() {
     const f = state.frame;
     if (!f) return;
-    // 视口填充：渲染帧按舞台尺寸出图，CSS 直接铺满舞台，只留 zoom 做整体放大
-    const scale = state.zoom / 2;
-    // 平移限制：即使整幅画面刚好铺满舞台，也留出可以左右/上下挪动的余量
-    const overX = Math.max(wrap.clientWidth * 0.3, (f.w * scale - wrap.clientWidth) / 2 + wrap.clientWidth * 0.18);
-    const overY = Math.max(wrap.clientHeight * 0.3, (f.h * scale - wrap.clientHeight) / 2 + wrap.clientHeight * 0.18);
+    // 画布显示尺寸 = 舞台 × (zoom/2)：zoom=2 时整幅画面刚好铺满舞台（1.0 基准）。
+    // 不要拿位图宽 f.w 去算平移余量——位图是「场景按像素密度出图」的尺寸，跟显示尺寸不是一回事，
+    // 拿它算会让平移量放大 3 倍左右，一挪就把建筑推出画面、露出纸底。
+    const K = state.canvasK || 1;
+    const scale = state.zoom / 2 * K;
+    const overX = Math.max(0, (wrap.clientWidth * scale - wrap.clientWidth) / 2);
+    const overY = Math.max(0, (wrap.clientHeight * scale - wrap.clientHeight) / 2);
     state.panX = GF.clamp(state.panX, -overX, overX);
     state.panY = GF.clamp(state.panY, -overY, overY);
     canvas.style.width = (wrap.clientWidth * scale) + 'px';
     canvas.style.height = (wrap.clientHeight * scale) + 'px';
     // 绝对居中 + 平移：画面再大也围绕舞台中心缩放，不会只往右下角长
     canvas.style.transform = `translate(calc(-50% + ${state.panX}px), calc(-50% + ${state.panY}px))`;
+    // 覆盖层（选中圈 / 可移动范围框）必须跟着同一套尺寸+位移重画，否则画布挪了/缩放了、圈还停在旧位置，
+    // 看起来就是「选中框跟着鼠标跑」。平移、缩放、视图按钮都经过这里，所以在这里统一收口。
+    fitSelOv();
+    paintSelection();
+    if (typeof paintPartSelection === 'function') paintPartSelection();
   }
 

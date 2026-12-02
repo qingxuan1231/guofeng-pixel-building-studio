@@ -150,7 +150,7 @@
     ] },
     { title: '七 · 渲染与出图', items: [
       { path: 'render.ppm', label: '像素 / 米', type: 'range', min: 8, max: 64, step: 1 },
-      { path: 'render.pitch', label: '俯角（Z 轴）', type: 'range', min: 15, max: 88, step: 1, unit: '°' },
+      { path: 'render.pitch', label: '俯角（Z 轴）', type: 'range', min: 0, max: 90, step: 1, unit: '°' },
       { path: 'render.persp', label: '人眼透视（0=轴测）', type: 'range', min: 0, max: 1, step: 0.01 },
       { path: 'render.outline', label: '描边', type: 'toggle' },
       { path: 'render.shadow', label: '投影', type: 'toggle' },

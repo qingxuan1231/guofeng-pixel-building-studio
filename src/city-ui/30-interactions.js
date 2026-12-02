@@ -34,7 +34,7 @@
     if (Math.abs(dx) > 2) dragging.yawMoved = true;
     state.city.render.yaw = Math.round((dragging.yaw + dx * 0.4 + 360) % 360);
     // 上下拖动 = Z 轴俯角；和 OrbitControls 同向：向下拖看屋面，向上拖看立面
-    state.city.render.pitch = Math.max(15, Math.min(88, Math.round(dragging.pitch + dy * 0.3)));
+    state.city.render.pitch = Math.max(0, Math.min(90, Math.round(dragging.pitch + dy * 0.3)));
     syncPitchUI();
     scheduleOrbit();
   });
@@ -46,7 +46,7 @@
     if (cameraMoved) {
       // 只上下拖俯角时不要把方位从 35° 硬吸到 30°
       if (yawMoved) state.city.render.yaw = Math.round(state.city.render.yaw / 15) * 15 % 360;
-      state.city.render.pitch = Math.max(15, Math.min(88, Math.round(state.city.render.pitch)));
+      state.city.render.pitch = Math.max(0, Math.min(90, Math.round(state.city.render.pitch)));
     }
     dragging = null;
     canvas.classList.remove('dragging');

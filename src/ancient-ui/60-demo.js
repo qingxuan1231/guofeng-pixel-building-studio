@@ -114,12 +114,13 @@
     } else {
       ctx.putImageData(new ImageData(new Uint8ClampedArray(f.rgba), f.w, f.h), 0, 0);
     }
-    // 选中特效画在与屏幕像素 1:1 的覆盖层上，先同步尺寸并清空上一帧
+    state.bbox = contentBBox(f);
+    if (state.refit) { state.refit = false; viewAt(state.view || 'all'); } else if (!skipLayout) layout();
+    // 覆盖层必须等画布尺寸/位移落定之后再画：早一步画，选中圈就停在上一帧的位置，
+    // 看起来像「跟着鼠标跑」。尺寸、transform、清屏一并在 fitSelOv 里做。
     fitSelOv();
     paintSelection();
     paintPartSelection();
-    state.bbox = contentBBox(f);
-    if (state.refit) { state.refit = false; viewAt(state.view || 'all'); } else if (!skipLayout) layout();
     updateScaleBar();
   }
 

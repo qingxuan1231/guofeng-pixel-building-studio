@@ -112,8 +112,10 @@
       const w = unproj(p.fx, p.fy);
       const it = envItems()[dragItem.i];
       if (it) {
-        it.x = +(w.x + dragItem.dx).toFixed(2);
-        it.z = +(w.z + dragItem.dz).toFixed(2);
+        // 不允许拖出可移动范围（场地）：夹住而不是丢件，松手也留在边界上
+        const c = clampToRange(w.x + dragItem.dx, w.z + dragItem.dz);
+        it.x = +c[0].toFixed(2);
+        it.z = +c[1].toFixed(2);
       }
       dragRender();
       return;
@@ -121,7 +123,13 @@
     if (movingItem) {
       const p = framePt(e.clientX, e.clientY);
       const w = unproj(p.fx, p.fy);
-      const nx = w.x + movingItem.dx, nz = w.z + movingItem.dz;
+      let nx = w.x + movingItem.dx, nz = w.z + movingItem.dz;
+      // 「拖动陈设」模式下的落位件（含水池）同样夹在场地内；建筑/单体不夹，允许整体挪到场地外
+      const kEnv = String(movingItem.key);
+      if (kEnv === 'pond' || kEnv.slice(0, 4) === 'auto' || kEnv.slice(0, 4) === 'item') {
+        const c = clampToRange(nx, nz);
+        nx = c[0]; nz = c[1];
+      }
       const mo = state.recipe.env.move = state.recipe.env.move || {};
       mo[movingItem.key] = { x: nx, z: nz };
       // 落到实体的落点坐标：预设件 / 自由件重建与拾取都直接读 it.x / it.z，水池读 pond 字段，
@@ -152,7 +160,7 @@
     if (Math.abs(dx) > 2) dragging.yawMoved = true;
     state.recipe.render.yaw = Math.round((dragging.yaw + dx * 0.4 + 360) % 360);
     // 上下拖动 = 俯视角度；向下拖看屋面，向上拖看立面
-    state.recipe.render.pitch = Math.max(18, Math.min(55, Math.round(dragging.pitch + dy * 0.3)));
+    state.recipe.render.pitch = Math.max(0, Math.min(90, Math.round(dragging.pitch + dy * 0.3)));
     syncPitchUI();
     renderOrbit('视角');
   });
@@ -186,7 +194,7 @@
     if (cameraMoved) {
       // 只上下拖俯角时不要把旋向从 35° 硬吸到 30°
       if (yawMoved) state.recipe.render.yaw = Math.round(state.recipe.render.yaw / 15) * 15 % 360;
-      state.recipe.render.pitch = Math.max(18, Math.min(55, Math.round(state.recipe.render.pitch)));
+      state.recipe.render.pitch = Math.max(0, Math.min(90, Math.round(state.recipe.render.pitch)));
     }
     dragging = null;
     canvas.classList.remove('dragging');
@@ -200,7 +208,8 @@
   canvas.addEventListener('wheel', (e) => {
     e.preventDefault();
     const old = state.zoom;
-    state.zoom = GF.clamp(state.zoom * (e.deltaY > 0 ? 0.9 : 1.1), 0.5, 8);
+    // 下限 2 = 整幅铺满舞台；再缩下去画布就比舞台小，四边露纸底
+    state.zoom = GF.clamp(state.zoom * (e.deltaY > 0 ? 0.9 : 1.1), 2, 8);
     // 以光标为锚点缩放
     const rect = canvas.getBoundingClientRect();
     const dx = e.clientX - (rect.left + rect.width / 2);

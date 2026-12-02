@@ -160,7 +160,7 @@
       return;
     }
     const yaw = drag.yaw + (e.clientX - drag.x) * 0.5;
-    const pitch = Math.max(15, Math.min(86, drag.pitch + (e.clientY - drag.y) * 0.3));
+    const pitch = Math.max(0, Math.min(90, drag.pitch + (e.clientY - drag.y) * 0.3));
     viewer.setYaw(yaw);
     viewer.setPitch(pitch);
     state.city.render.yaw = Math.round(((yaw % 360) + 360) % 360);
@@ -208,7 +208,7 @@
     const t = e.target;
     if (t.id === 'pitchRange') {
       e.stopPropagation();
-      const v = Math.max(15, Math.min(88, Math.round(Number(t.value))));
+      const v = Math.max(0, Math.min(90, Math.round(Number(t.value))));
       state.city.render.pitch = v;
       viewer.setPitch(v);
       const pv = $('#pitchVal'); if (pv) pv.textContent = v;

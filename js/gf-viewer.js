@@ -520,7 +520,7 @@
         request();
       },
       setYaw(v) { S.yaw = v; request(); },
-      setPitch(v) { S.pitch = Math.max(4, Math.min(88, v)); request(); },
+      setPitch(v) { S.pitch = Math.max(0, Math.min(90, v)); request(); },
       setZoom(v) { S.zoom = Math.max(0.3, Math.min(10, v)); ensureRT(); request(); },
       setPan(x, y) { S.panX = x || 0; S.panY = y || 0; request(); },
       setPersp(v) { S.persp = Math.max(0, Math.min(1, v)); request(); },

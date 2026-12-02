@@ -68,7 +68,7 @@
     renderFullPreview();
   }
   function setPitch(v) {
-    const val = Math.max(18, Math.min(55, Math.round(Number(v))));
+    const val = Math.max(0, Math.min(90, Math.round(Number(v))));
     if (!isFinite(val)) return;
     state.recipe.render.pitch = val;
     syncPitchUI();

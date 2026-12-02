@@ -182,7 +182,7 @@
       return;
     }
     const yaw = drag.yaw + (e.clientX - drag.x) * 0.55;
-    const pitch = Math.max(4, Math.min(86, drag.pitch + (e.clientY - drag.y) * 0.35));
+    const pitch = Math.max(0, Math.min(90, drag.pitch + (e.clientY - drag.y) * 0.35));
     viewer.setYaw(yaw);
     viewer.setPitch(pitch);
     state.recipe.render.yaw = Math.round(((yaw % 360) + 360) % 360);

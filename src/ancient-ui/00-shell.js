@@ -94,6 +94,8 @@
     if (v === 'gpu') return true;
     return GF.gpuAvailable ? GF.gpuAvailable() : false;
   })();
+  // 画幅倍率：画布世界范围 = 主体包围 × K（K=1 刚好框住主体，1.5 四周多出一圈场地）
+  state.canvasK = 1.5;
   state.grid = (function () {
     let v = null;
     try { v = localStorage.getItem('gf.grid'); } catch (e) {}

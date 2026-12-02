@@ -320,6 +320,20 @@
     return near;
   }
 
+  // 组件可移动范围：场地（地面板）内缩 0.35 m。拖动时夹在这里，选中时在画面上画出虚线框。
+  function moveRangeOf() {
+    const m = state.mesh;
+    let b = null;
+    try { if (m && m.bounds) b = m.bounds('ground'); } catch (e) {}
+    if (!b || !(b.x1 > b.x0) || !(b.z1 > b.z0)) b = { x0: -9, x1: 9, z0: -9, z1: 9 };
+    const ins = 0.35;
+    return { x0: b.x0 + ins, x1: b.x1 - ins, z0: b.z0 + ins, z1: b.z1 - ins };
+  }
+  function clampToRange(x, z, rg) {
+    const r = rg || moveRangeOf();
+    return [Math.min(r.x1, Math.max(r.x0, x)), Math.min(r.z1, Math.max(r.z0, z))];
+  }
+
   function paintSelection() {
     const f = state.frame;
     if (!f) return;
@@ -385,6 +399,26 @@
     g.lineTo(X(q.fx), by + bh + 8);
     g.closePath();
     g.fill();
+    // 可移动范围：整片可落位的场地，虚线框 + 角点，拖动时不会被拖出这块地
+    (function () {
+      const rg = moveRangeOf();
+      const cs = [[rg.x0, rg.z0], [rg.x1, rg.z0], [rg.x1, rg.z1], [rg.x0, rg.z1]];
+      const pts = cs.map((c) => { const q2 = projWorld(c[0], c[1]); return [X(q2.fx), Y(q2.fy)]; });
+      g.lineWidth = 1.6;
+      g.strokeStyle = 'rgba(201,150,46,.8)';
+      g.setLineDash([9, 6]);
+      g.beginPath();
+      pts.forEach((p, i) => { if (i) g.lineTo(p[0], p[1]); else g.moveTo(p[0], p[1]); });
+      g.lineTo(pts[0][0], pts[0][1]);
+      g.stroke();
+      g.setLineDash([]);
+      g.fillStyle = 'rgba(201,150,46,.9)';
+      for (const p of pts) { g.fillRect(p[0] - 2.5, p[1] - 2.5, 5, 5); }
+      g.font = '600 13px ui-sans-serif, system-ui, sans-serif';
+      g.fillStyle = 'rgba(122,78,20,.92)';
+      g.fillText('可移动范围 ' + Math.round(rg.x1 - rg.x0) + '×' + Math.round(rg.z1 - rg.z0) + 'm',
+        pts[3][0] + 6, pts[3][1] - 8);
+    })();
     // 落点：地面上的十字 + 半透明影圈，说明它踩在哪
     g.fillStyle = 'rgba(201,150,46,.18)';
     g.beginPath();

@@ -47,6 +47,9 @@
       gpu: state.gpu,
       gridMask: !!state.grid,
       viewport: [wrap.clientWidth || 1200, wrap.clientHeight || 800],
+      // 画幅：画布覆盖 1.5 倍主体的世界，四周留场地；像素上限压住显存/内存
+      canvasK: state.canvasK || 1,
+      maxPixels: 18000000,
       fitExtent: fitExtentForPreview(),
       // 视角中心一旦定下就锁住：拖动物体只改世界坐标，不再让相机跟着新包围盒重新居中
       centerPx: state.viewCenter,
@@ -107,6 +110,8 @@
       state.moves = state.mesh.moves || [];
       // 网格重建后占用/边缘可能已变（移动陈设、改尺寸等），取景缓存作废强制重算
       state.fitExtent = null; state.fitKey = '';
+      // 画幅 / 像素密度变了，之前锁定的视角中心是「旧 ppm 下的帧像素」，沿用会整体偏出去
+      state.viewCenter = null;
       // 实时后端：几何重建完就交给 Three，不做整帧软光栅（也不碰 2D 画布）
       if (state.live && state.viewer) {
         state.viewer.setPalette(r.render.palette, true);
@@ -147,7 +152,9 @@
   function anchorPivot() {
     const f = state.frame;
     if (!f || !f.map || !f.map.ppm || !state.mesh) { state.pivot = null; return; }
-    const disp = (wrap.clientWidth || 1200) * state.zoom / 2;
+    // 画布显示宽 = 舞台 × (zoom/2) × 画幅倍率 K：漏掉 K 会把「画面正中」取到 1.5 倍偏外处，
+    // 右键一按轴心就跳到别处（看起来就是旋转中心变了）
+    const disp = (wrap.clientWidth || 1200) * state.zoom / 2 * (state.canvasK || 1);
     const s = (f.w && disp) ? disp / f.w : 1;
     let w = null;
     try { w = unprojM(f.map, f.w / 2 - state.panX / s, f.h / 2 - state.panY / s); } catch (e) { w = null; }

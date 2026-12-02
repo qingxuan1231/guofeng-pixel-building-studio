@@ -118,9 +118,9 @@
     // 不再把高密度帧压回舞台宽度，导致 44px/m 看起来像 5px/m。
     const scale = state.zoom;
     const bw = state.viewW || f.w, bh = state.viewH || f.h;
-    // 平移限制：即使整城刚好铺满舞台，也留出可以左右/上下挪动的余量
-    const overX = Math.max(wrap.clientWidth * 0.3, (bw * scale - wrap.clientWidth) / 2 + wrap.clientWidth * 0.18);
-    const overY = Math.max(wrap.clientHeight * 0.3, (bh * scale - wrap.clientHeight) / 2 + wrap.clientHeight * 0.18);
+    // 平移限制：画布显示多大就只能在多出来的那点里挪，绝不允许把城挪出画面、露出纸底
+    const overX = Math.max(0, (bw * scale - wrap.clientWidth) / 2);
+    const overY = Math.max(0, (bh * scale - wrap.clientHeight) / 2);
     state.panX = GF.clamp(state.panX, -overX, overX);
     state.panY = GF.clamp(state.panY, -overY, overY);
     canvas.style.width = (bw * scale) + 'px';
@@ -214,7 +214,7 @@
   }
 
   function setPitch(v) {
-    const val = Math.max(15, Math.min(88, Math.round(Number(v))));
+    const val = Math.max(0, Math.min(90, Math.round(Number(v))));
     if (!isFinite(val)) return;
     state.city.render.pitch = val;
     syncPitchUI();
