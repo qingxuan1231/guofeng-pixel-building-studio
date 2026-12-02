@@ -55,9 +55,9 @@
       if (!pitchDirty) return;
       if (!state.mesh || state.playing) return;
       const t0 = performance.now();
-      state.frame = GF.render(state.mesh, previewOpts({ outline: false, style: 'pixel' }));
+      state.frame = GF.render(state.mesh, previewOpts());
       draw();
-      $('#stat').textContent = `俯角预览 ${state.frame.w}×${state.frame.h}px · 三角面 ${state.mesh.triCount.toLocaleString()} · 轻量帧 ${Math.round(performance.now() - t0)}ms`;
+      $('#stat').textContent = `俯角 ${state.frame.w}×${state.frame.h}px · 三角面 ${state.mesh.triCount.toLocaleString()} · ${Math.round(performance.now() - t0)}ms`;
     });
   }
   function pitchCommit() {
@@ -118,9 +118,9 @@
       if (!perspDirty) return;
       if (!state.mesh || state.playing) return;
       const t0 = performance.now();
-      state.frame = GF.render(state.mesh, previewOpts({ outline: false, style: 'pixel' }));
+      state.frame = GF.render(state.mesh, previewOpts());
       draw();
-      $('#stat').textContent = `透视预览 ${state.frame.w}×${state.frame.h}px · 三角面 ${state.mesh.triCount.toLocaleString()} · 轻量帧 ${Math.round(performance.now() - t0)}ms`;
+      $('#stat').textContent = `透视 ${state.frame.w}×${state.frame.h}px · 三角面 ${state.mesh.triCount.toLocaleString()} · ${Math.round(performance.now() - t0)}ms`;
     });
   }
   function perspCommit() {

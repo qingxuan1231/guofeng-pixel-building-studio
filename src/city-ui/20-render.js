@@ -21,25 +21,13 @@
     state.orbitK = 1;
     const f = state.frame;
     state.viewAspect = f.w / f.h;
-    // 完整帧的原生尺寸记下来：转向时轻量帧像素少，但画布 CSS 尺寸仍锁在这个尺寸，
-    // 不会因为轻量帧变小而在舞台上突然缩成一小块。
     state.viewW = f.w; state.viewH = f.h;
-    // 轻量帧用同一取景窗，只是像素密度按预算等比降到 lightK：
-    // 画幅等比缩小、显示时再按 viewW/f.w 放大回去 —— 屏上比例与完整帧一模一样，
-    // 松手/按下都不会"抽一下"，拖动过程也不跟着俯角缩放。
+    // 记下完整帧的像素总量：拖动帧默认与它同密度（全画质），
+    // 只有画幅本身超过 1200 万像素（32/64 密度档）才按 lightK 等比降一档。
+    state.fullPx = f.w * f.h;
     state.orbitBasePPM = (f.map && f.map.ppm) || state.city.render.ppm;
     const bud = Math.min(previewBudget(), 1200000);
     state.lightK = Math.min(1, Math.sqrt(bud / Math.max(1, f.w * f.h)));
-    const cap = 1050000;
-    if (f.w * f.h <= cap) {
-      state.lightFrame = [f.w, f.h];
-    } else {
-      const px = Math.min(previewBudget(), cap);
-      const fw = Math.max(4, Math.floor(Math.sqrt(px * state.viewAspect) / 4) * 4);
-      const fh = Math.max(4, Math.floor(px / fw / 4) * 4);
-      // 轻量帧和完整帧同一画幅比例；固定画布只负责“铺满舞台”，像素密度每帧自适应
-      state.lightFrame = [fw, fh];
-    }
   }
 
   function fitExtentForPreview() {
@@ -147,22 +135,31 @@
     if (!state.mesh) return;
     if (state.busy) { state.pendingRender = true; return; }
     const t0 = performance.now();
-    let o;
-    if (orbit) {
-      // 转向 / 俯角：同一取景窗 + 按预算等比降密度（不是另一套格画幅），
-      // 因为密度是"完整帧密度 × lightK"，不会出现整数 ppm 跳档，屏上比例与完整帧一致
-      const k = state.lightK > 0 && state.lightK < 1 ? state.lightK : 1;
+    // 拖动（转向 / 俯角 / 透视）与松手用完全同一套参数：同取景窗、同密度、
+    // 描边与画风都保留 —— 拖动中看到的就是最终画面，不再有一档"低像素化"。
+    // 唯一例外是超大画幅（32/64 档能到两千万像素级）：光栅面积太大，
+    // 这时才按同一取景窗等比降密度，始终不换画幅、不跳比例。
+    let o = renderOpts(null, null, true);
+    // 兜底：画幅超 1200 万像素，或上一帧实测慢到 120ms 以上（软件回退时才可能），
+    // 才临时降一档密度；正常 GPU 下永远走上面那条全画质路径。
+    let degraded = false;
+    if (orbit && (state.fullPx > 12000000 || state.dragSlow) && state.lightK > 0 && state.lightK < 1) {
       const base = state.orbitBasePPM || state.city.render.ppm;
-      o = renderOpts(Math.max(1, base * k), null, true);
-      o.outline = false;
-      // 密度已按预算降过，别再让内核对像素数二次压密度。
-      // 注意：内核的 o.light 是光照向量，不能当"轻量档"开关用（写 true 会让明暗算成 NaN）
-      o.maxPixels = 6000000;
-    } else {
-      o = renderOpts(null, null, true);
+      o = renderOpts(Math.max(1, base * state.lightK), null, true);
+      o.maxPixels = 12000000;
+      degraded = true;
     }
     state.frame = GF.render(state.mesh, o);
-    if (!orbit) rememberViewFrame();
+    if (orbit) {
+      // 实测这一帧耗时：一次拖动里只要慢过一次（>120ms）就保持降档，
+      // 避免"慢一帧 -> 降档 -> 快了 -> 又升回"来回抖；正常 GPU 下不会触发
+      state.dragSlow = state.dragSlow || (performance.now() - t0 > 120);
+    } else {
+      state.dragSlow = false;
+    }
+    // 全画质帧（不论拖动还是提交）都用它自己的尺寸当基准：画布 CSS 尺寸与帧像素 1:1，
+    // 松手时不会因为 viewW 还是上一张而让整幅缩/放 1%。降档帧才沿用上次完整帧的基准去放大。
+    if (!degraded) rememberViewFrame();
     // 粘滞状态只在轨道帧内维护：把本帧取整后的整数 ppm 留给下帧参考；
     // 渲染完整帧后归零，防止把完整帧的浮点 ppm 当作粘滞档位带回旋转，重新引入亚像素漂移。
     state.orbitStickPPM = orbit ? ((state.frame.map && state.frame.map.ppm) || 0) : 0;
@@ -181,12 +178,12 @@
       $('#stat').textContent = `预览 ${state.frame.w}×${state.frame.h}px · ${acc ? `${ppmNow}px/m` : `实际 ${pm.toFixed(1)}px/m（摘要${ppmNow}px/m）`} · 三角面 ${state.mesh.triCount.toLocaleString()} · ${Math.round(performance.now() - t0)}ms`;
     } else {
       const pm = state.frame.map && state.frame.map.ppm ? state.frame.map.ppm : 0;
-      $('#stat').textContent = `${tag || '旋转'}预览 ${state.frame.w}×${state.frame.h}px · 实际 ${pm.toFixed(1)}px/m · 松手后按 ${state.city.render.ppm}px/m 出全图`;
+      $('#stat').textContent = `${tag || '旋转'} ${state.frame.w}×${state.frame.h}px · ${pm.toFixed(1)}px/m · ${Math.round(performance.now() - t0)}ms`;
     }
   }
 
-  /* 俯角滑块：按住拖动时只出轻量相机帧（不筑城、不叠描边/画风），
-   * 松手或停手后再补一张完整预览。俯角和转视角一样只动相机。 */
+  /* 俯角滑块：拖动时也出与松手后同一套完整预览（只是不重建几何），
+   * 停手 260ms 提交一次；两者参数一致，画质不会跳。 */
   let pitchDirty = false, pitchRAF = 0, pitchIdle = 0, pitchHeld = false;
 
   function pitchLightFrame() {

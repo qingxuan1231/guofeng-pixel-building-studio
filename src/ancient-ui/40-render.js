@@ -73,27 +73,12 @@
     state.orbitK = 1;
     const f = state.frame;
     state.viewAspect = f.w / f.h;
-    const cap = 1300000;
-    if (f.w * f.h <= cap) {
-      // 完整预览已在轻量预算内，直接用同尺寸 FBO，拖动时不会重新分配
-      state.lightFrame = [f.w, f.h];
-    } else {
-      const px = Math.min(previewBudget(), cap);
-      const fw = Math.max(4, Math.floor(Math.sqrt(px * state.viewAspect) / 4) * 4);
-      const fh = Math.max(4, Math.floor(px / fw / 4) * 4);
-      state.lightFrame = [fw, fh];
-    }
   }
 
+  // 转动 / 拖俯角一律用完整预览参数（同取景窗、同密度、同描边、同画风）：
+  // 以前拖动走的是"轻量轨道帧"（降密度 + 去描边），松手才换回全图，看着就是低像素化。
   function orbitOpts() {
-    return previewOpts({
-      orbit: true,
-      orbitFrame: state.lightFrame,
-      viewport: null,
-      outline: false,
-      style: 'pixel',
-      maxPixels: previewBudget()
-    });
+    return previewOpts({ orbit: true });
   }
 
   // 导出也走同一套内核：GPU 开着就用硬件光栅（全精度、不降像素），
