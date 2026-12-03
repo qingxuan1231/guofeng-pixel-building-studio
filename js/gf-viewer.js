@@ -303,7 +303,7 @@
       panX: 0, panY: 0,
       fit: { x0: -10, x1: 10, y0: 0, y1: 10, z0: -10, z1: 10 },
       running: false, raf: 0, dirty: true,
-      w: 1, h: 1, rtW: 1, rtH: 1,
+      w: 1, h: 1, rtW: 1, rtH: 1, bpx: 1, bpy: 1,
       // 帧率：cap=0 表示不限；fps 是实测值（只统计真正画出来的帧）
       cap: 120, fps: 0, nextT: 0, frames: 0, fpsT0: 0, onFps: null
     };
@@ -400,21 +400,37 @@
     }
 
     function rtSize() {
-      let rw, rh;
+      // RT 尺寸必须「反算成画布宽的整数等分」，这是缩放不跳的关键：
+      // 放大倍率一旦不是整数，最近邻采样会让块宽在 3px/4px 之间来回跳（闪烁）；
+      // 而在 frame() 里用 ceil(画布宽/RT宽) 取整数倍，虽然块宽整齐，倍率却会随
+      // RT 宽连续变化在 1.0~2.0 之间爬 —— 跨过整数阈值就从 1.99 掉回 1.0，
+      // 画面上就是「滚轮滚到一半，整幅画突然缩小一半」。所以倍率得由这里定：
+      // 先取整「一块占几个设备像素」，再由它反算 RT 宽 = 画布宽 / 块宽，倍率恒≈1。
       if (S.blockPx > 0) {
-        // 画面像素块固定 n 个 CSS 像素（城池这种大场面用这个口径）
+        // 块口径：画面像素块固定 n 个 CSS 像素（城池这种大场面用这个口径）
         // 用 ceil 而不是 round：保证每个块正好 n 个像素铺满画布，多出来的 1px 裁掉，
         // 否则 1154/3=384.7 这种非整除会让块宽在 2~3px 之间反复跳（也就是“闪烁”）
-        rw = Math.ceil(S.w / S.blockPx);
-        rh = Math.ceil(S.h / S.blockPx);
-      } else {
-        // 按「每米多少像素」算，和出图口径同一把尺（单体古建用这个口径）
-        const ppm = Math.max(0.5, S.ppm) * (Math.max(0.2, S.zoom) / 2);
-        rw = Math.round(S.span * ppm);
-        rh = Math.round(rw * (S.h / S.w));
+        let rw = Math.ceil(S.w / S.blockPx);
+        let rh = Math.ceil(S.h / S.blockPx);
+        rw = Math.max(48, Math.min(S.w, rw));
+        rh = Math.max(40, Math.min(S.h, rh));
+        S.bpx = Math.max(1, Math.round(S.w / rw));
+        S.bpy = Math.max(1, Math.round(S.h / rh));
+        return [rw, rh];
       }
-      rw = Math.max(48, Math.min(S.w, rw));
-      rh = Math.max(40, Math.min(S.h, rh));
+      // 密度口径：按「每米多少像素」算期望 RT 宽，和出图口径同一把尺（单体古建用这个口径）
+      let want = S.span * Math.max(0.5, S.ppm) * (Math.max(0.2, S.zoom) / 2);
+      want = Math.max(24, Math.min(S.w, want));
+      // 一块占几个设备像素，取整后反算 RT 宽 = 画布宽 / 块宽（向上取整，宁可多裁不到一块）
+      let bpx = Math.max(1, Math.round(S.w / want));
+      let rw = Math.ceil(S.w / bpx);
+      rw = Math.max(24, Math.min(S.w, rw));
+      bpx = Math.max(1, Math.ceil(S.w / rw));
+      // 高度按画幅比例反算：像素块保持方形，画面不会被拉伸
+      let rh = Math.round(rw * (S.h / S.w));
+      rh = Math.max(20, Math.min(S.h, rh));
+      S.bpx = bpx;
+      S.bpy = Math.max(1, Math.ceil(S.h / rh));
       return [rw, rh];
     }
 
@@ -448,10 +464,10 @@
       } else {
         S.nextT = 0;
       }
-      // 放大用精确整数倍：块口径下每个 RT 像素 → 正好 blockPx 个设备像素，
-      // 否则最近邻采样在非整除比例下会让块宽来回跳，看着就是闪烁
-      const px = Math.max(1, Math.ceil(S.w / Math.max(1, S.rtW)));
-      const py = Math.max(1, Math.ceil(S.h / Math.max(1, S.rtH)));
+      // 放大用精确整数倍：RT 尺寸已经在 rtSize() 里按「画布宽 / 整数块」反算好，
+      // 这里直接乘回去，比例恒≈1（多出来的不到一块裁掉），块宽永远是整数，
+      // 不会出现「倍率连续爬升、跨阈值突然掉回 1.0」那种大小跳变
+      const px = S.bpx || 1, py = S.bpy || 1;
       postQuad.scale.set((S.rtW * px) / S.w, (S.rtH * py) / S.h, 1);
       renderer.setRenderTarget(rt);
       renderer.render(scene, look());
