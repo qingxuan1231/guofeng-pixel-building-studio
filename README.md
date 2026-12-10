@@ -404,3 +404,11 @@ guofeng-pixel-building-studio/
 5. 实时模式下画布内的点选陈设、拖动落位、剖切、落成演示不可用（2D 专有能力），需切回「出图」。
 
 `js/three.min.js` 是 r160 的 UMD 构建，官方已弃用（控制台会打一条 warn），换来的是「双击 html 就能开」；要换 ESM 就得配本地静态服务，这一步还没拍板。
+
+## License
+
+[MIT License](./LICENSE)（Copyright (c) 2026 qingxuan1231）。
+
+可自由使用、复制、修改、合并、发布、分发、再许可及出售本软件副本，仅需保留上述版权声明；源码按“现状”提供，不附带任何明示或默示担保。
+
+内置的 `js/three.min.js` 为 Three.js r160（MIT，Copyright 2010-2023 Three.js Authors），引用链接与形制依据见上文「参考与素材来源」。
