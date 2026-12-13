@@ -8,7 +8,6 @@ spike/
 out/
 资料/
 cli/
-src/
 wrangler.jsonc
 启动工具.bat
 README.md
