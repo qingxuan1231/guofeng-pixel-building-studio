@@ -139,15 +139,30 @@
       const area = 0.5 * Math.sqrt(cx * cx + cy * cy + cz * cz);
       let grainK = 0;
       if (grain && area > 0.0001) {
-        grainK = grain * Math.min(1, 1.2 / area);
-        if (grainK < 0.004) grainK = 0;
+        // 抹灰墙（白粉墙/院墙）不吃面级颗粒，和出图链路 js/gf-render.js 的 grainK 保持一致。
+        // 墙身按 0.22m 细分，每小块各取一个亮度系数，在像素风下就成了一格一格的拼花，
+        // 也就是"墙面像花屏"。
+        if (mName !== 'plaster') {
+          grainK = grain * Math.min(1, 1.2 / area);
+          if (grainK < 0.004) grainK = 0;
+        }
         if (grainK) {
-        // 与原光栅同一套面级颗粒哈希，保证同面同亮
-        const ax = mesh.pos[i9] + mesh.pos[i9 + 3] + mesh.pos[i9 + 6];
-        const az = mesh.pos[i9 + 2] + mesh.pos[i9 + 5] + mesh.pos[i9 + 8];
-        const gx2 = Math.floor(ax * 37), gz2 = Math.floor(az * 53);
-        let hs = ((gx2 * 73856093) ^ (gz2 * 19349663)) | 0;
-        hs = Math.abs(hs) % 997;
+        // 一个 quad（一块砖/一条瓦垄）共用一个系数：只按三角面各取一个，
+        // 同一块的两个三角面会一深一浅，像素风下就是一道斜三角，墙面上非常显眼。
+        // mesh.fid 由 GF.Mesh.quad() 打上（两个三角面同号），单独的 tri() 退回面中心哈希。
+        let hs = -1;
+        const fid = mesh.fid;
+        if (fid && fid.length >= tri) {
+          const fv = fid[t];
+          if (fv >= 0) { const fh = (fv * 2654435761) | 0; hs = Math.abs(fh) % 997; }
+        }
+        if (hs < 0) {
+          const ax = mesh.pos[i9] + mesh.pos[i9 + 3] + mesh.pos[i9 + 6];
+          const az = mesh.pos[i9 + 2] + mesh.pos[i9 + 5] + mesh.pos[i9 + 8];
+          const gx2 = Math.floor(ax * 37), gz2 = Math.floor(az * 53);
+          let h0 = ((gx2 * 73856093) ^ (gz2 * 19349663)) | 0;
+          hs = Math.abs(h0) % 997;
+        }
         const k = 1 + ((hs / 997) - 0.5) * 2 * grainK;
         r *= k; g *= k; b *= k;
         }
