@@ -1197,11 +1197,9 @@
   };
 
 
-  GF.renderGPU = function (mesh, o) {
-    const tAll = o.timing ? Date.now() : 0;
-    try {
-      const g = gpuInit();
-      if (!g) return null;
+  /* 取景规划：相机、取景窗、像素密度、深度范围。三个内核共用同一份，
+     保证同一配方在任何后端上的画幅、ppm、偏移完全一致。 */
+  function planFrame(mesh, o) {
       const ppmBase = o.ppm || 25;
       const preview = !!o.preview;
       const pitch = o.pitch == null ? 30 : o.pitch;
@@ -1407,7 +1405,125 @@
         if (d < zmin) zmin = d; if (d > zmax) zmax = d;
       }
       if (!(zmax > zmin)) { zmax = zmin + 1; }
+    return { W: W, H: H, ppm: ppm, ox: ox, oy: oy, zmin: zmin, zmax: zmax,
+      cam: cam, ps: ps, b: b, pal: pal, light: light, preview: preview,
+      outline: outline, shadowOn: shadowOn, transparent: transparent, view0: view0 };
+  }
+  /* 读回之后的收尾：翻行、描边、内部转折线、画风。WebGL2 与 WebGPU 共用，
+     F.flip=false 表示后端给出的行序已是自上而下（WebGPU），不再翻。 */
+  function finishFrame(F) {
+    const W = F.W, H = F.H, bufC = F.bufC, bufI = F.bufI, o = F.o, dbg = F.dbg;
+    const cam = F.cam, ps = F.ps, ppm = F.ppm, ox = F.ox, oy = F.oy, zmin = F.zmin, zmax = F.zmax, pal = F.pal;
+    const outline = F.outline, preview = F.preview;
+    const N = W * H, rowB = W * 4, zSpan = zmax - zmin;
+      /* 上下翻行：readPixels 原点在左下。成对交换原地做，不再另开两张 W*H*4 的副本
+         （320 档一张就是 376 MB，光这一项就够呛）。 */
+      if (H > 1 && F.flip !== false) {
+        const tmpC = new Uint8Array(rowB), tmpI = new Uint8Array(rowB);
+        for (let y = 0; y < (H >> 1); y++) {
+          const a = y * rowB, b2 = (H - 1 - y) * rowB;
+          tmpC.set(bufC.subarray(a, a + rowB));
+          bufC.copyWithin(a, b2, b2 + rowB);
+          bufC.set(tmpC, b2);
+          tmpI.set(bufI.subarray(a, a + rowB));
+          bufI.copyWithin(a, b2, b2 + rowB);
+          bufI.set(tmpI, b2);
+        }
+      }
+      const rgba = new Uint8ClampedArray(bufC.buffer, 0, N * 4);
+      const tFlip = o.timing ? Date.now() : 0;
 
+      /* 描边 + 内部转折线：与 CPU 完全同一套判定。
+       * 不再逐像素解包出 matId / depth / shadeIdx 三张全图数组：
+       * 材质号和 16bit 深度就在信息缓冲里，邻域直接按字节读；
+       * CPU 侧“深度差 > 0.35m”换算成 16bit 整数阈值，比较等价但不用浮点。
+       * 像素风勾线就地落墨，只有水墨/枯笔/双色才建遮罩。 */
+      const style = o.style || 'pixel';
+      const amt = o.styleAmount == null ? 0.7 : o.styleAmount;
+      const stylizeOn = style !== 'pixel' && amt > 0.01;
+      const th16 = (0.35 / (zSpan > 0 ? zSpan : 1)) * 65535;
+      const ink = pal.ink;
+      let edgeMask = null, innerMask = null, shadeIdx = null;
+      if (stylizeOn) {
+        edgeMask = new Uint8Array(N);
+        innerMask = new Uint8Array(N);
+        shadeIdx = new Uint8Array(N);
+        for (let p = 0, q = 0; p < N; p++, q += 4) {
+          shadeIdx[p] = Math.round(bufI[q + 1] / 85);   // 与旧实现同式，后台像素会取到 3，保持一致
+        }
+      }
+      if (outline) {   // 与旧实现一致：不勾线时遮罩全零，画风阶段不额外补线
+        for (let y = 0; y < H; y++) {
+          const cRow = y * rowB;
+          for (let x = 0; x < W; x++) {
+            const c = cRow + x * 4;
+            if (bufC[c + 3] === 0) continue;
+            const ip = bufI[c];                       // 两张缓冲现在同向，索引可直接共用
+            const mp = ip >= 32 ? ip - 32 : ip;
+            const zp = bufI[c + 3] * 256 + bufI[c + 2];
+            let isEdge = false, inner = false;
+            if (x > 0) { const q = c - 4;
+              if (bufC[q + 3] === 0) isEdge = true;
+              else { const iq = bufI[q]; const mq = iq >= 32 ? iq - 32 : iq;
+                if (mq !== mp && Math.abs((bufI[q + 3] * 256 + bufI[q + 2]) - zp) > th16) inner = true; } }
+            if (!isEdge && x < W - 1) { const q = c + 4;
+              if (bufC[q + 3] === 0) isEdge = true;
+              else { const iq = bufI[q]; const mq = iq >= 32 ? iq - 32 : iq;
+                if (mq !== mp && Math.abs((bufI[q + 3] * 256 + bufI[q + 2]) - zp) > th16) inner = true; } }
+            if (!isEdge && y > 0) { const q = c - rowB;
+              if (bufC[q + 3] === 0) isEdge = true;
+              else { const iq = bufI[q]; const mq = iq >= 32 ? iq - 32 : iq;
+                if (mq !== mp && Math.abs((bufI[q + 3] * 256 + bufI[q + 2]) - zp) > th16) inner = true; } }
+            if (!isEdge && y < H - 1) { const q = c + rowB;
+              if (bufC[q + 3] === 0) isEdge = true;
+              else { const iq = bufI[q]; const mq = iq >= 32 ? iq - 32 : iq;
+                if (mq !== mp && Math.abs((bufI[q + 3] * 256 + bufI[q + 2]) - zp) > th16) inner = true; } }
+            if (isEdge) {
+              if (stylizeOn) edgeMask[y * W + x] = 1;
+              else { bufC[c] = ink[0]; bufC[c + 1] = ink[1]; bufC[c + 2] = ink[2]; }
+            } else if (inner) {
+              if (stylizeOn) innerMask[y * W + x] = 1;
+              else { bufC[c] = DIM62[bufC[c]]; bufC[c + 1] = DIM62[bufC[c + 1]]; bufC[c + 2] = DIM66[bufC[c + 2]]; }
+            }
+          }
+        }
+      }
+      const tInk = o.timing ? Date.now() : 0;
+
+      if (stylizeOn) {
+        stylize(rgba, W, H, pal, shadeIdx, edgeMask, innerMask, style, amt, o.seed || 20261123, preview);
+      }
+
+      if (o.timing) {
+        console.log('[gpu ' + (preview ? 'preview' : 'full') + '] ' + W + 'x' + H +
+          ' · read ' + (tRead - tAll) + 'ms | flip ' + (tFlip - tRead) +
+          'ms | 勾线 ' + (tInk - tFlip) + 'ms | total ' + (Date.now() - tAll) + 'ms');
+      }
+      return {
+        w: W, h: H, rgba, gpu: true, debug: dbg,
+        map: {
+          right: cam.right, up: cam.up, view: cam.view,
+          camC: ps ? ps.c : null, camD: ps ? ps.D : 1, persp: ps ? ps.p : 0,
+          ox, oy, ppm
+        }
+      };
+  }
+  /* 三个后端共用的入口（WebGPU 内核直接复用，避免着色/勾线逻辑分叉） */
+  GF.__planFrame = planFrame;
+  GF.__finishFrame = finishFrame;
+  GF.__buildShadow = buildShadow;
+  GF.__grainK = grainK;
+  GF.renderGPU = function (mesh, o) {
+    const tAll = o.timing ? Date.now() : 0;
+    try {
+      const g = gpuInit();
+      if (!g) return null;
+      const P = planFrame(mesh, o);
+      if (!P) return null;
+      const W = P.W, H = P.H, ppm = P.ppm, ox = P.ox, oy = P.oy, zmin = P.zmin, zmax = P.zmax;
+      const cam = P.cam, ps = P.ps, b = P.b, pal = P.pal, light = P.light;
+      const preview = P.preview, outline = P.outline, shadowOn = P.shadowOn, transparent = P.transparent;
+      const view0 = P.view0;
       const gl = g.gl;
       // 全精度出图会到 1 万像素以上，超过显卡纹理上限就老实回落 CPU，
       // 否则 Framebuffer 建不起来，readPixels 拿到的是一整片透明黑。
@@ -1570,97 +1686,8 @@
       gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, bufI);
       const tRead = o.timing ? Date.now() : 0;
 
-      /* 上下翻行：readPixels 原点在左下。成对交换原地做，不再另开两张 W*H*4 的副本
-         （320 档一张就是 376 MB，光这一项就够呛）。 */
-      if (H > 1) {
-        const tmpC = new Uint8Array(rowB), tmpI = new Uint8Array(rowB);
-        for (let y = 0; y < (H >> 1); y++) {
-          const a = y * rowB, b2 = (H - 1 - y) * rowB;
-          tmpC.set(bufC.subarray(a, a + rowB));
-          bufC.copyWithin(a, b2, b2 + rowB);
-          bufC.set(tmpC, b2);
-          tmpI.set(bufI.subarray(a, a + rowB));
-          bufI.copyWithin(a, b2, b2 + rowB);
-          bufI.set(tmpI, b2);
-        }
-      }
-      const rgba = new Uint8ClampedArray(bufC.buffer, 0, N * 4);
-      const tFlip = o.timing ? Date.now() : 0;
-
-      /* 描边 + 内部转折线：与 CPU 完全同一套判定。
-       * 不再逐像素解包出 matId / depth / shadeIdx 三张全图数组：
-       * 材质号和 16bit 深度就在信息缓冲里，邻域直接按字节读；
-       * CPU 侧“深度差 > 0.35m”换算成 16bit 整数阈值，比较等价但不用浮点。
-       * 像素风勾线就地落墨，只有水墨/枯笔/双色才建遮罩。 */
-      const style = o.style || 'pixel';
-      const amt = o.styleAmount == null ? 0.7 : o.styleAmount;
-      const stylizeOn = style !== 'pixel' && amt > 0.01;
-      const th16 = (0.35 / (zSpan > 0 ? zSpan : 1)) * 65535;
-      const ink = pal.ink;
-      let edgeMask = null, innerMask = null, shadeIdx = null;
-      if (stylizeOn) {
-        edgeMask = new Uint8Array(N);
-        innerMask = new Uint8Array(N);
-        shadeIdx = new Uint8Array(N);
-        for (let p = 0, q = 0; p < N; p++, q += 4) {
-          shadeIdx[p] = Math.round(bufI[q + 1] / 85);   // 与旧实现同式，后台像素会取到 3，保持一致
-        }
-      }
-      if (outline) {   // 与旧实现一致：不勾线时遮罩全零，画风阶段不额外补线
-        for (let y = 0; y < H; y++) {
-          const cRow = y * rowB;
-          for (let x = 0; x < W; x++) {
-            const c = cRow + x * 4;
-            if (bufC[c + 3] === 0) continue;
-            const ip = bufI[c];                       // 两张缓冲现在同向，索引可直接共用
-            const mp = ip >= 32 ? ip - 32 : ip;
-            const zp = bufI[c + 3] * 256 + bufI[c + 2];
-            let isEdge = false, inner = false;
-            if (x > 0) { const q = c - 4;
-              if (bufC[q + 3] === 0) isEdge = true;
-              else { const iq = bufI[q]; const mq = iq >= 32 ? iq - 32 : iq;
-                if (mq !== mp && Math.abs((bufI[q + 3] * 256 + bufI[q + 2]) - zp) > th16) inner = true; } }
-            if (!isEdge && x < W - 1) { const q = c + 4;
-              if (bufC[q + 3] === 0) isEdge = true;
-              else { const iq = bufI[q]; const mq = iq >= 32 ? iq - 32 : iq;
-                if (mq !== mp && Math.abs((bufI[q + 3] * 256 + bufI[q + 2]) - zp) > th16) inner = true; } }
-            if (!isEdge && y > 0) { const q = c - rowB;
-              if (bufC[q + 3] === 0) isEdge = true;
-              else { const iq = bufI[q]; const mq = iq >= 32 ? iq - 32 : iq;
-                if (mq !== mp && Math.abs((bufI[q + 3] * 256 + bufI[q + 2]) - zp) > th16) inner = true; } }
-            if (!isEdge && y < H - 1) { const q = c + rowB;
-              if (bufC[q + 3] === 0) isEdge = true;
-              else { const iq = bufI[q]; const mq = iq >= 32 ? iq - 32 : iq;
-                if (mq !== mp && Math.abs((bufI[q + 3] * 256 + bufI[q + 2]) - zp) > th16) inner = true; } }
-            if (isEdge) {
-              if (stylizeOn) edgeMask[y * W + x] = 1;
-              else { bufC[c] = ink[0]; bufC[c + 1] = ink[1]; bufC[c + 2] = ink[2]; }
-            } else if (inner) {
-              if (stylizeOn) innerMask[y * W + x] = 1;
-              else { bufC[c] = DIM62[bufC[c]]; bufC[c + 1] = DIM62[bufC[c + 1]]; bufC[c + 2] = DIM66[bufC[c + 2]]; }
-            }
-          }
-        }
-      }
-      const tInk = o.timing ? Date.now() : 0;
-
-      if (stylizeOn) {
-        stylize(rgba, W, H, pal, shadeIdx, edgeMask, innerMask, style, amt, o.seed || 20261123, preview);
-      }
-
-      if (o.timing) {
-        console.log('[gpu ' + (preview ? 'preview' : 'full') + '] ' + W + 'x' + H +
-          ' · read ' + (tRead - tAll) + 'ms | flip ' + (tFlip - tRead) +
-          'ms | 勾线 ' + (tInk - tFlip) + 'ms | total ' + (Date.now() - tAll) + 'ms');
-      }
-      return {
-        w: W, h: H, rgba, gpu: true, debug: dbg,
-        map: {
-          right: cam.right, up: cam.up, view: cam.view,
-          camC: ps ? ps.c : null, camD: ps ? ps.D : 1, persp: ps ? ps.p : 0,
-          ox, oy, ppm
-        }
-      };
+      return finishFrame({ W: W, H: H, bufC: bufC, bufI: bufI, flip: true, cam: cam, ps: ps,
+        ppm: ppm, ox: ox, oy: oy, zmin: zmin, zmax: zmax, pal: pal, outline: outline, preview: preview, o: o, dbg: dbg });
     } catch (e) {
       if (typeof console !== 'undefined') console.warn('[gpu] 渲染失败，回落 CPU：' + e.message);
       return null;

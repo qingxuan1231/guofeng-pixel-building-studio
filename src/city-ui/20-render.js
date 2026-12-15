@@ -53,7 +53,7 @@
       shadowAngle: r.shadowAngle == null ? null : r.shadowAngle,
       persp: r.persp == null ? 1 : Math.max(0, Math.min(1, Number(r.persp))),
       transparent: r.transparent !== false, focus: false, seed: state.city.seed,
-      pad: pad, gpu: state.gpu
+      pad: pad, gpu: state.gpu, backend: state.backend
     };
     if (preview) {
       o.preview = true;

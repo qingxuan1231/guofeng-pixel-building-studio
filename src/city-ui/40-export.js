@@ -22,7 +22,7 @@
   function renderYaw(yaw) {
     const o = renderOpts();
     o.yaw = yaw;
-    return GF.render(state.mesh, o);
+    return GF.renderAsync(state.mesh, o);
   }
   function cityName() { return '城池_' + state.preset + '_' + state.city.seed; }
 
@@ -30,12 +30,12 @@
     if (state.busy) return;
     // 预览图是按屏幕像素降档的，单张导出必须按配方 ppm 全精度重算
     setBusy(true, '按全精度出图…');
-    setTimeout(() => {
+    setTimeout(async () => {
       try {
         const t0 = performance.now();
-        const f = GF.render(state.mesh, renderOpts());
+        const f = await GF.renderAsync(state.mesh, renderOpts());
         download(GF.encodePNG(f.w, f.h, f.rgba), `国风${cityName()}.png`, 'image/png');
-        $('#stat').textContent = `全精度出图 ${f.w}×${f.h}px · ${f.gpu ? 'GPU' : 'CPU'} ${Math.round(performance.now() - t0)}ms`;
+        $('#stat').textContent = `全精度出图 ${f.w}×${f.h}px · ${f.webgpu ? 'WebGPU' : f.gpu ? 'GPU' : 'CPU'} ${Math.round(performance.now() - t0)}ms`;
       } catch (e) { console.error(e); }
       setBusy(false, '');
     }, 0);
@@ -47,7 +47,7 @@
       for (let i = 0; i < 4; i++) {
         setBusy(true, `渲染中… 四向环视 ${i + 1}/4`);
         await nextFrame();
-        frames.push(renderYaw(i * 90));
+        frames.push(await renderYaw(i * 90));
       }
       setBusy(true, '编码 PNG…');
       await nextFrame();
@@ -65,7 +65,7 @@
       for (let i = 0; i < 4; i++) {
         setBusy(true, `渲染中… 四向分包 ${i + 1}/4`);
         await nextFrame();
-        const f = renderYaw(i * 90);
+        const f = await renderYaw(i * 90);
         frames.push(f);
         files.push({ name: `dir_${i}.png`, data: GF.encodePNG(f.w, f.h, f.rgba) });
       }

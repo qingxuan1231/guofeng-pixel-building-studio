@@ -167,11 +167,22 @@
       setStat(state.grid ? '地面栅格已打开' : '地面栅格已关闭');
     });
 
-    $('#btnMode').addEventListener('click', () => {
-      state.gpu = !state.gpu;
-      try { localStorage.setItem('gf.renderMode', state.gpu ? 'gpu' : 'cpu'); } catch (e) {}
-      paintMode();
+        // 三档循环：CPU → GPU（WebGL2） → WebGPU。切到 WebGPU 前先真起一次设备，
+    // 起不来就如实说原因并留在 GPU 档，不假装切成功。
+    $('#btnMode').addEventListener('click', async () => {
+      const order = ['cpu', 'gl', 'webgpu'];
+      let next = order[(order.indexOf(state.backend) + 1) % order.length];
+      if (next === 'webgpu') {
+        setStat('正在启用 WebGPU…');
+        const ok = GF.webgpuInit ? await GF.webgpuInit() : false;
+        if (!ok) {
+          setStat('WebGPU 不可用：' + ((GF.webgpuError && GF.webgpuError()) || '未知原因') + '（已保持 GPU）');
+          next = 'gl';
+        }
+      }
+      setBackend(next);
       rebuild();
+      if (next === 'webgpu') setStat('WebGPU 已接管：静止后的预览帧与导出走 WebGPU');
     });
 
     // 说明弹层打开时给 body 挂 modal-open：遮罩是半透明的，画布底部那条提示条

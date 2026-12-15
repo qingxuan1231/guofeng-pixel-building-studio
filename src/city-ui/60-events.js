@@ -124,11 +124,21 @@
     });
     window.addEventListener('resize', layout);
     const bm = $('#btnMode');
-    if (bm) bm.addEventListener('click', () => {
-      state.gpu = !state.gpu;
-      try { localStorage.setItem('gf.renderMode', state.gpu ? 'gpu' : 'cpu'); } catch (e) {}
-      paintMode();
+    // 三档循环：CPU → GPU（WebGL2） → WebGPU；切 WebGPU 前先真起设备，失败如实提示
+    if (bm) bm.addEventListener('click', async () => {
+      const order = ['cpu', 'gl', 'webgpu'];
+      let next = order[(order.indexOf(state.backend) + 1) % order.length];
+      if (next === 'webgpu') {
+        $('#stat').textContent = '正在启用 WebGPU…';
+        const ok = GF.webgpuInit ? await GF.webgpuInit() : false;
+        if (!ok) {
+          $('#stat').textContent = 'WebGPU 不可用：' + ((GF.webgpuError && GF.webgpuError()) || '未知原因') + '（已保持 GPU）';
+          next = 'gl';
+        }
+      }
+      setBackend(next);
       renderPreview(false);
+      if (next === 'webgpu') $('#stat').textContent = 'WebGPU 已接管：静止后的预览帧与导出走 WebGPU';
     });
   }
 

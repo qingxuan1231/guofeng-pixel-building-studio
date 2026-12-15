@@ -45,6 +45,7 @@
     return renderOpts(Object.assign({
       preview: true,
       gpu: state.gpu,
+      backend: state.backend,
       gridMask: !!state.grid,
       viewport: [wrap.clientWidth || 1200, wrap.clientHeight || 800],
       // 画幅：画布覆盖 1.5 倍主体的世界，四周留场地；像素上限压住显存/内存
@@ -84,7 +85,7 @@
   // 导出也走同一套内核：GPU 开着就用硬件光栅（全精度、不降像素），
   // 渲染失败会自动落回 CPU，所以这里只需要把开关透传下去。
   function exportOpts(extra) {
-    return renderOpts(Object.assign({ gpu: state.gpu, preview: false }, extra || {}));
+    return renderOpts(Object.assign({ gpu: state.gpu, backend: state.backend, preview: false }, extra || {}));
   }
 
   function rebuild(skipBld) {

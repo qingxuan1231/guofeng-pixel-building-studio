@@ -21,7 +21,7 @@
         outline: r.render.outline, shadow: r.render.shadow,
         transparent: r.render.transparent, seed: r.seed,
         persp: r.render.persp,
-        gpu: state.gpu
+        gpu: state.gpu, backend: state.backend
       }));
     }
     return frames;
@@ -35,14 +35,14 @@
     if (state.busy) return;
     // 预览帧按屏幕像素降过档，单张导出必须按配方 ppm 全精度重算
     setBusy(true, '按全精度出图…');
-    setTimeout(() => {
+    setTimeout(async () => {
       try {
         const t0 = performance.now();
-        const f = GF.render(state.mesh, exportOpts());
+        const f = await GF.renderAsync(state.mesh, exportOpts());
         const png = GF.encodePNG(f.w, f.h, f.rgba);
         download(png, `国风古建_${recipeName()}.png`, 'image/png');
         const ms = Math.round(performance.now() - t0);
-        setStat(`全精度出图 ${f.w}×${f.h}px · ${f.gpu ? 'GPU' : 'CPU'} ${ms}ms`);
+        setStat(`全精度出图 ${f.w}×${f.h}px · ${f.webgpu ? 'WebGPU' : f.gpu ? 'GPU' : 'CPU'} ${ms}ms`);
       } catch (e) { console.error(e); setStat('导出出错：' + e.message); }
       setBusy(false, '');
     }, 0);
@@ -72,7 +72,7 @@
       for (let i = 0; i < 8; i++) {
         setBusy(true, `渲染中… 八向精灵表 ${i + 1}/8`);
         await nextFrame();
-        frames.push(renderOne(i * 45));
+        frames.push(await renderOne(i * 45));
       }
       setBusy(true, '编码 PNG…');
       await nextFrame();
@@ -82,15 +82,16 @@
     } catch (e) { console.error(e); setBusy(false, '导出失败：' + e.message); }
   }
 
+  // 导出统一走 GF.renderAsync：WebGPU 档下由 WebGPU 出全精度帧，其它档仍是同步内核
   function renderOne(yaw) {
     const r = state.recipe;
-    return GF.render(state.mesh, {
+    return GF.renderAsync(state.mesh, {
       ppm: r.render.ppm, pitch: r.render.pitch, yaw,
       palette: r.render.palette, style: r.render.style,
       styleAmount: r.render.styleAmount, outline: r.render.outline,
       shadow: r.render.shadow, transparent: r.render.transparent, seed: r.seed,
       persp: r.render.persp,
-      gpu: state.gpu
+      gpu: state.gpu, backend: state.backend
     });
   }
 
@@ -103,7 +104,7 @@
       for (let i = 0; i < 4; i++) {
         setBusy(true, `渲染中… 四向分包 ${i + 1}/4`);
         await nextFrame();
-        const f = renderOne(i * 90);
+        const f = await renderOne(i * 90);
         frames.push(f);
         files.push({ name: `dir_${i}.png`, data: GF.encodePNG(f.w, f.h, f.rgba) });
       }
