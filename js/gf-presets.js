@@ -150,6 +150,45 @@
     r.life = r.life !== false;
     r.lifeDensity = Math.max(0.1, Math.min(1, Number(r.lifeDensity) || DEF.lifeDensity));
     r.night = r.night === true;
+    /* ---------------- 形制默认（只补配方没显式写的字段） ----------------
+     * 台基 / 栏杆 / 铺作三项最容易一眼看出朝代错位，以前一律按清式给（须弥座 + 汉白玉
+     * 栏杆 + 无斗拱），于是唐殿、汉阙、江南民居全长了清式台基、官式殿身却没有铺作。
+     * 这里按「朝代 + 类型」给默认值，配方里显式写了的（包括导出的旧 JSON 里的
+     * dougong:false / pedestal:'xumizuo'）一律尊重，不覆盖。 */
+    const raw = src || {};
+    const ERA = GF.ERA || {};
+    const eraRule = ERA[r.era] || {};
+    const OFFICIAL = ['hall', 'gate', 'ge', 'pagoda', 'round', 'archway', 'que'];
+    const isOfficial = OFFICIAL.indexOf(r.type) >= 0;
+    const plainBaseType = ['house', 'cave', 'xie', 'fang', 'corridor', 'tai', 'bridge', 'pavilion'];
+    // 台基：汉唐是素平台基（须弥座到宋才渐成定制，明清才普及到官式），
+    // 民居 / 园林 / 水榭一类本就以阶条石直台基与毛石台为主。
+    if (raw.pedestal == null) {
+      r.pedestal = (r.era === 'han' || r.era === 'tang' || plainBaseType.indexOf(r.type) >= 0) ? 'plain' : 'xumizuo';
+    }
+    // 栏杆：唐宋用木勾栏（寻杖 + 盆唇 + 华板），石栏与汉白玉栏杆是明清官式做法。
+    if (raw.railStyle == null) {
+      r.railStyle = ((r.era === 'ming' || r.era === 'qing') && isOfficial) ? 'marble' : 'wood';
+    }
+    // 铺作：官式殿身（殿堂 / 圆殿）默认带斗拱，民居、亭榭不带。
+    if (raw.dougong == null) r.dougong = (r.type === 'hall' || r.type === 'round');
+    // 铺作等级按朝代：唐辽两跳七铺作（full），宋金元同制，明清铺作小而密（mid），
+    // 汉只有柱头一斗（simple）。已有 dgK 的时代系数做整体缩放，这里定出跳层数。
+    if (raw.dgStyle == null) {
+      r.dgStyle = eraRule.dg === 'col' ? 'simple' : (eraRule.dg === 'dense' ? 'mid' : 'full');
+    }
+    // 铺作实例等级：殿堂五间以上放大一档，三间及以下收一点。
+    if (raw.dgScale == null) {
+      r.dgScale = (r.bays >= 5) ? 1.06 : (r.bays >= 3 ? 1.0 : 0.92);
+    }
+    /* 楼阁 / 塔的逐层铺作：dgList 是「每层出跳档位」，空数组等于每层檐下都没有斗拱，
+     * 于是楼阁式塔只有底层有铺作、上面几层檐口直接坐在塔身上——楼阁式塔最标志的
+     * 一层檐一层铺作的节奏就丢了。多层建筑默认按朝代补齐：唐宋辽三层出跳，明清两跳。 */
+    if ((r.type === 'pagoda' || r.type === 'ge') && (!Array.isArray(raw.dgList) || !raw.dgList.length)) {
+      const n = Math.max(1, Math.round(r.type === 'pagoda' ? (r.tiers || 1) : (r.floors || 1)));
+      const lv = ['tang', 'song', 'jin', 'yuan'].indexOf(r.era) >= 0 ? 3 : 2;
+      r.dgList = new Array(n).fill(lv);
+    }
     // 阶段④ 布局字段：旧配方缺省 / 非法值回落默认档
     r.jin = Math.max(1, Math.min(5, Math.round(Number(r.jin) || 1)));
     r.axisRaise = r.axisRaise !== false;
@@ -325,7 +364,7 @@
       roofType: 'hip', ridgeStyle: 'plain', beasts: 0,
       winPattern: 'straight', winW: 1.3, winH: 1.6,
       doorStyle: 'panel', doorW: 2.2, doorH: 3.0,
-      dougong: true, dgScale: 0.65, plaque: true, lions: true, censer: true,
+      dougong: true, dgScale: 1.12, plaque: true, lions: true, censer: true,
       interior: [{ kind: 'altar', x: 0, z: -1.6 }, { kind: 'screen', x: 0, z: -3 }, { kind: 'table', x: 0, z: 0.8 }],
       env: { ground: 'stone', groundSize: 15, trees: ['pine', 'pine'], rocks: 1, pond: null, banners: 2, path: true }
     },
