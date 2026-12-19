@@ -611,7 +611,7 @@
     const edgeL = Math.hypot(rise, ze);
     // 墙顶封山（悬山墙顶低于坡底时）：屋面挑出山墙 0.5–0.8 m，山花板落在挑出端，
     // 墙顶到坡底之间就空出一条朝内的槽 —— 俯视读成“侧面没和屋顶缝合”。
-    // 在山墙自身平面 ±sew.halfX 按前后两坡边线补一层封山板（比坡面低 3.5 cm 防共面
+    // 在山墙自身平面 ±sew.halfX 按前后两坡边线补一层封山板（比坡面低 8 cm 防穿瓦
     // 闪烁）：外侧被山花/博风挡住，室内侧即“山墙砌到顶”，任何视角都看不到空槽。
     if (o.sew && o.sew.halfX != null && !hard) {
       const STY = o.sew.topY, wx0 = Math.min(o.sew.halfX, xg - 0.05);
@@ -623,11 +623,11 @@
           const ux = (wx + xg) / (2 * xg);
           const clz = (z) => Math.max(cz - zL, Math.min(cz + zL, z));
           gablePanel(mb, {
-            apex: [cx + wx, yb + rise - 0.035, cz],
+            apex: [cx + wx, yb + rise - 0.08, cz],
             yFloor: STY,
             edgeL: Math.hypot(rise, zL),
-            fwd: (v) => { const p = slope(1)(ux, v); return [p[0], p[1] - 0.035, clz(p[2])]; },
-            bwd: (v) => { const p = slope(-1)(ux, v); return [p[0], p[1] - 0.035, clz(p[2])]; },
+            fwd: (v) => { const p = slope(1)(ux, v); return [p[0], p[1] - 0.08, clz(p[2])]; },
+            bwd: (v) => { const p = slope(-1)(ux, v); return [p[0], p[1] - 0.08, clz(p[2])]; },
             mat: sMat,
             tag: o.tag + '·封山'
           });
@@ -731,11 +731,11 @@
           const wx = s * wx0;
           const yAt = (v) => yb + (yApex - yb) * curve(v) + up * Math.pow(1 - v, 1.6);
           gablePanel(mb, {
-            apex: [cx + wx, yApex + rr - 0.035, cz],
+            apex: [cx + wx, yApex + rr - 0.08, cz],
             yFloor: STY,
             edgeL: Math.hypot(yApex - yb + up, zL),
-            fwd: (v) => [cx + wx, yAt(v) - 0.035, cz - Math.min(rr + (ze - rr) * (1 - v), zL)],
-            bwd: (v) => [cx + wx, yAt(v) - 0.035, cz + Math.min(rr + (ze - rr) * (1 - v), zL)],
+            fwd: (v) => [cx + wx, yAt(v) - 0.08, cz - Math.min(rr + (ze - rr) * (1 - v), zL)],
+            bwd: (v) => [cx + wx, yAt(v) - 0.08, cz + Math.min(rr + (ze - rr) * (1 - v), zL)],
             mat: sMat,
             tag: o.tag + '·封山'
           });
@@ -902,7 +902,7 @@
     // 山墙与屋面之间的“缝合”（歇山收山专用）：
     // 墙顶低于屋面底 yb（斗拱抬高檐口）、且墙端超出收山线 xi/zi 时，
     // 墙顶带会在收山线与墙端之间空出一圈矩形缺口（门外侧看是两条透明带）。
-    // 沿墙顶带按 0.22m 网格铺一圈贴合坡底的封山板——顶面比对应坡面低 3.5cm
+    // 沿墙顶带按 0.22m 网格铺一圈贴合坡底的封山板——顶面比对应坡面最低处低 8cm
     // （防 z-buffer 共面闪烁），板面只能被瓦垄压住，任何视角都看不到背景。
     if (o.sew && o.sew.topY < yb - 0.02) {
       const STY = o.sew.topY;
@@ -910,7 +910,11 @@
       const sMat = o.sew.mat || o.wallMat || 'brick';
       const sTag = o.tag + '·封山';
       const STEP = 0.22;
-      const sY = (p) => p[1] - 0.035;
+      // 下压量：3.5 cm 不够。瓦垄起伏 ±1.2 cm、山面坡在 u=0.5 处取高后，
+      // 平顶封山会在正脊两侧的坡面“穿瓦”成一排白点（屋面读成花屏）。
+      // 统一压到 8 cm，并按格子四角的最低坡面取顶，任何视角都藏在瓦面之下。
+      const SEW_DIP = 0.08;
+      const sY = (p) => p[1] - SEW_DIP;
       // X 侧两带（左右山墙端）：沿 x 从收山线(±xi)铺到墙端
       for (const s of [-1, 1]) {
         const xA = xi, xB = Math.min(sHX, xe - 0.05);
@@ -918,12 +922,13 @@
         const nx = GF.clamp(Math.round((xB - xA) / STEP), 2, 80);
         for (let k = 0; k < nx; k++) {
           const x0 = xA + (xB - xA) * k / nx, x1 = xA + (xB - xA) * (k + 1) / nx;
-          const xc = (x0 + x1) / 2;
-          const v = (xc - xe) / (xi - xe);
-          const Am = (1 - v) * ze + v * zi;      // 该行坡面 z 半宽
-          const zL = Math.min(sHZ, Am - 0.01);
+          const v0 = (x0 - xe) / (xi - xe), v1 = (x1 - xe) / (xi - xe);
+          const Am0 = (1 - v0) * ze + v0 * zi, Am1 = (1 - v1) * ze + v1 * zi;
+          const zL = Math.min(sHZ, Math.min(Am0, Am1) - 0.01);   // 取窄的一头，别探出坡面
           if (zL < 0.03) continue;
-          const yP = sY(lowX(s)(0.5, v));
+          // 顶面按格内最低坡面取（两端 u、中间 u 都算一遍）
+          let yP = Infinity;
+          for (const vv of [v0, v1]) for (const uu of [0, 0.5, 1]) yP = Math.min(yP, sY(lowX(s)(uu, vv))[1]);
           if (yP - STY < 0.02) continue;
           const bx0 = cx + s * x0, bx1 = cx + s * x1;
           mb.box(Math.min(bx0, bx1), Math.max(bx0, bx1), STY, yP, cz - zL, cz + zL, sMat, sTag);
@@ -936,12 +941,12 @@
         const nz = GF.clamp(Math.round((zB - zA) / STEP), 2, 80);
         for (let k = 0; k < nz; k++) {
           const z0 = zA + (zB - zA) * k / nz, z1 = zA + (zB - zA) * (k + 1) / nz;
-          const zc = (z0 + z1) / 2;
-          const v = (ze - zc) / (ze - zi);
-          const Bm = (1 - v) * xe + v * xi;      // 该行坡面 x 半宽
-          const xL = Math.min(sHX, Bm - 0.01);
+          const v0 = (ze - z0) / (ze - zi), v1 = (ze - z1) / (ze - zi);
+          const Bm0 = (1 - v0) * xe + v0 * xi, Bm1 = (1 - v1) * xe + v1 * xi;
+          const xL = Math.min(sHX, Math.min(Bm0, Bm1) - 0.01);   // 取窄的一头，别探出坡面
           if (xL < 0.03) continue;
-          const yP = sY(lowZ(s)(0.5, v));
+          let yP = Infinity;
+          for (const vv of [v0, v1]) for (const uu of [0, 0.5, 1]) yP = Math.min(yP, sY(lowZ(s)(uu, vv))[1]);
           if (yP - STY < 0.02) continue;
           const bz0 = cz + s * z0, bz1 = cz + s * z1;
           mb.box(cx - xL, cx + xL, STY, yP, Math.min(bz0, bz1), Math.max(bz0, bz1), sMat, sTag);
