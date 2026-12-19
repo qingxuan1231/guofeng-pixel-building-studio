@@ -1579,6 +1579,8 @@
   GF.__buildShadow = buildShadow;
   // 网格粗细只有一处定义，WebGPU 内核从这儿取，别再各自写死
   GF.__shCell = { p: SH_CELL_P, f: SH_CELL_F };
+  // 压暗表交给 WebGPU 勾线 compute 用同一份，别在两边各算一遍
+  GF.__dim = { d62: DIM62, d66: DIM66 };
   GF.__grainK = grainK;
   GF.renderGPU = function (mesh, o) {
     const tAll = o.timing ? Date.now() : 0;

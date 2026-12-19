@@ -21,7 +21,10 @@
     texColor: null, texInfo: null, texDepth: null, W: 0, H: 0,
     shTex: null, shW: 0, shH: 0, dummySh: null,
     geo: null, geoKey: null, geoVer: -1,
-    readColor: null, readInfo: null, readW: 0, readH: 0, readBPR: 0
+    readColor: null, readInfo: null, readW: 0, readH: 0, readBPR: 0,
+    // 勾线 compute：管线、统一缓冲（W/H、ink、两张压暗表）、输出纹理
+    postPipe: null, postLayout: null, postBuf: null, postView: null, texOut: null,
+    postBind: null, dimDone: false
   };
 
   const WGSL = `
@@ -186,9 +189,76 @@ fn fs(i : VOut) -> FOut {
 }
 `;
 
+  /* ---------------- 勾线（后处理）搬到 GPU ----------------
+   * 像素画风下 finishFrame 只剩两件事：翻行（WebGPU 本来就是自上而下，不做）和勾线。
+   * 勾线是纯 4 邻域判断，逐像素 4 次邻域查询，在 JS 里跑 7.7M 像素要 35~45ms，
+   * 出 60ppm 大图（6800 万像素）时更是三四百毫秒。搬到 compute shader 之后
+   * 只回读一张颜色缓冲（30MB 而不是 60MB），元信息缓冲彻底不用回 CPU。
+   * 判定式和 JS 版逐条对齐：邻像素透明 → 轮廓；同像素材质号不同且 |Δdepth16| > th16 → 内部转折。 */
+  const WGSL_POST = `
+struct OUni {
+  wh : vec4<f32>,        // W, H, th16, 0
+  ink : vec4<f32>,       // r,g,b (0..1), 0
+  dim : array<u32, 512>, // 前 256 = DIM62（r/g 压暗），后 256 = DIM66（b 压暗）
+};
+@group(0) @binding(0) var<uniform> OU : OUni;
+@group(0) @binding(1) var texC : texture_2d<f32>;
+@group(0) @binding(2) var texI : texture_2d<f32>;
+@group(0) @binding(3) var outT : texture_storage_2d<rgba8unorm, write>;
+
+fn chan8(v : f32) -> u32 { return u32(v * 255.0 + 0.5); }
+
+fn nbAt(x : i32, y : i32, mp : u32, zp : u32) -> i32 {
+  let c = textureLoad(texC, vec2<i32>(x, y), 0);
+  if (c.a <= 0.0) { return 1; }
+  let i = textureLoad(texI, vec2<i32>(x, y), 0);
+  let iq = chan8(i.r);
+  let mq = select(iq, iq - 32u, iq >= 32u);
+  if (mq != mp) {
+    let zq = chan8(i.a) * 256u + chan8(i.b);
+    var dz = i32(zq) - i32(zp);
+    if (dz < 0) { dz = -dz; }
+    if (f32(dz) > OU.wh.z) { return 2; }
+  }
+  return 0;
+}
+
+@compute @workgroup_size(8, 8)
+fn cs(@builtin(global_invocation_id) gid : vec3<u32>) {
+  let W = i32(OU.wh.x);
+  let H = i32(OU.wh.y);
+  let x = i32(gid.x);
+  let y = i32(gid.y);
+  if (x >= W || y >= H) { return; }
+  let ip = vec2<i32>(x, y);
+  let p = textureLoad(texC, ip, 0);
+  if (p.a <= 0.0) { textureStore(outT, ip, p); return; }
+  let info = textureLoad(texI, ip, 0);
+  let ipv = chan8(info.r);
+  let mp = select(ipv, ipv - 32u, ipv >= 32u);
+  let zp = chan8(info.a) * 256u + chan8(info.b);
+  var edge = false;
+  var inner = false;
+  if (x > 0) { let r = nbAt(x - 1, y, mp, zp); if (r == 1) { edge = true; } else if (r == 2) { inner = true; } }
+  if (!edge && x < W - 1) { let r = nbAt(x + 1, y, mp, zp); if (r == 1) { edge = true; } else if (r == 2) { inner = true; } }
+  if (!edge && y > 0) { let r = nbAt(x, y - 1, mp, zp); if (r == 1) { edge = true; } else if (r == 2) { inner = true; } }
+  if (!edge && y < H - 1) { let r = nbAt(x, y + 1, mp, zp); if (r == 1) { edge = true; } else if (r == 2) { inner = true; } }
+  if (edge) {
+    textureStore(outT, ip, vec4<f32>(OU.ink.rgb, p.a));
+  } else if (inner) {
+    let ri = chan8(p.r);
+    let gi = chan8(p.g);
+    let bi = chan8(p.b);
+    let oc = vec3<f32>(f32(OU.dim[ri]), f32(OU.dim[gi]), f32(OU.dim[256u + bi])) / 255.0;
+    textureStore(outT, ip, vec4<f32>(oc, p.a));
+  } else {
+    textureStore(outT, ip, p);
+  }
+}
+`;
+
   // 与 WebGL2 内核同一张材质表映射
-  const MAT_PAT = {
-    stone: 'mason', brick: 'mason', brickB: 'mason',
+  const MAT_PAT = {    stone: 'mason', brick: 'mason', brickB: 'mason',
     plaster: 'plaster', wood: 'wood', timber: 'wood',
     water: 'water', paving: 'paving'
   };
@@ -264,6 +334,35 @@ fn fs(i : VOut) -> FOut {
             depthCompare: 'greater', depthBias: 0
           }
         });
+        // 勾线 compute：单组绑定（统一缓冲 / 颜色纹理 / 元信息纹理 / 输出 storage 纹理）。
+        // 起不来就只关掉这个加速路径，整条 WebGPU 照常可用。
+        try {
+          // storage 纹理的写权限枚举在不同 Chrome 版本里叫法变过（write / write-only），两个都试
+          const mkLayout = (acc) => dev.createBindGroupLayout({
+            entries: [
+              { binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform' } },
+              { binding: 1, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: 'float' } },
+              { binding: 2, visibility: GPUShaderStage.COMPUTE, texture: { sampleType: 'float' } },
+              { binding: 3, visibility: GPUShaderStage.COMPUTE, storageTexture: { access: acc, format: 'rgba8unorm' } }
+            ]
+          });
+          try { S.postLayout = mkLayout('write'); }
+          catch (e1) { S.postLayout = mkLayout('write-only'); }
+          const postMod = dev.createShaderModule({ code: WGSL_POST });
+          const pci = await postMod.getCompilationInfo();
+          const pbad = (pci.messages || []).filter((m) => m.type === 'error');
+          if (pbad.length) throw new Error(pbad[0].message);
+          S.postPipe = await dev.createComputePipelineAsync({
+            layout: dev.createPipelineLayout({ bindGroupLayouts: [S.postLayout] }),
+            compute: { module: postMod, entryPoint: 'cs' }
+          });
+          S.postBuf = dev.createBuffer({ size: 2080, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+          S.postView = new DataView(new ArrayBuffer(2080));
+        } catch (e) {
+          S.postPipe = null;
+          S.errPost = e && e.message ? e.message : String(e);
+          console.warn('[webgpu] 勾线 compute 起不来，勾线留在 CPU：' + S.errPost);
+        }
         // 1×1 空阴影图：没开阴影时也要有绑定，省一套管线布局
         S.dummySh = dev.createTexture({
           size: [1, 1], format: 'r8unorm',
@@ -283,19 +382,25 @@ fn fs(i : VOut) -> FOut {
   function ensureTargets(W, H) {
     if (S.W === W && S.H === H && S.texColor) return;
     const dev = S.device;
-    [S.texColor, S.texInfo, S.texDepth].forEach((t) => t && t.destroy());
+    [S.texColor, S.texInfo, S.texDepth, S.texOut].forEach((t) => t && t.destroy());
     S.texColor = dev.createTexture({
       size: [W, H], format: 'rgba8unorm',
-      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC
+      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC | GPUTextureUsage.TEXTURE_BINDING
     });
     S.texInfo = dev.createTexture({
       size: [W, H], format: 'rgba8unorm',
-      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC
+      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC | GPUTextureUsage.TEXTURE_BINDING
     });
+    // 勾线输出：compute 写、再拷回 CPU
+    S.texOut = S.postPipe ? dev.createTexture({
+      size: [W, H], format: 'rgba8unorm',
+      usage: GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.COPY_SRC
+    }) : null;
     S.texDepth = dev.createTexture({
       size: [W, H], format: 'depth32float',
       usage: GPUTextureUsage.RENDER_ATTACHMENT
     });
+    S.postBind = null;
     S.W = W; S.H = H;
   }
 
@@ -472,43 +577,103 @@ fn fs(i : VOut) -> FOut {
       }
       pass.end();
 
-      // 读回：两张 RGBA8。bytesPerRow 必须是 256 的倍数，读回来再按行裁掉补白
+      /* 后处理分工：
+       *  - 像素画风（默认）：勾线判定搬进 compute shader，只回读一张颜色缓冲，
+       *    元信息缓冲根本不回 CPU；60ppm 大图上省掉三四百毫秒的 JS 逐像素循环。
+       *  - 水墨 / 枯笔 / 双色：还要材质号和深度算颗粒色阶，两张都回读，交 CPU。
+       *  - 轨道帧：只要颜色。 */
+      const style = o.style || 'pixel';
+      const amt = o.styleAmount == null ? 0.7 : o.styleAmount;
+      const stylizeOn = style !== 'pixel' && amt > 0.01;
+      const gpuOutline = !stylizeOn && !!outline && !!S.postPipe && !!S.texOut && !GF.__noInkGpu && !o.orbit;
+      const wantInfo = stylizeOn || (!gpuOutline && !o.orbit);
+
+      // 读回：RGBA8，bytesPerRow 必须是 256 的倍数，读回来再按行裁掉补白
       const bpr = Math.ceil((W * 4) / 256) * 256;
       const need = bpr * H;
-      if (!S.readColor || S.readBPR !== bpr || S.readH !== H) {
-        if (S.readColor) { S.readColor.destroy(); S.readInfo.destroy(); }
+      if (!S.readColor || S.readBPR !== bpr || S.readH !== H || (wantInfo && !S.readInfo)) {
+        if (S.readColor) S.readColor.destroy();
+        if (S.readInfo) S.readInfo.destroy();
         S.readColor = dev.createBuffer({ size: need, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
-        S.readInfo = dev.createBuffer({ size: need, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+        S.readInfo = wantInfo ? dev.createBuffer({ size: need, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }) : null;
         S.readBPR = bpr; S.readH = H;
       }
-      enc.copyTextureToBuffer({ texture: S.texColor }, { buffer: S.readColor, bytesPerRow: bpr, rowsPerImage: H }, { width: W, height: H });
-      enc.copyTextureToBuffer({ texture: S.texInfo }, { buffer: S.readInfo, bytesPerRow: bpr, rowsPerImage: H }, { width: W, height: H });
+
+      // 勾线 compute：跟渲染 pass 同一次提交，先算完再拷
+      if (gpuOutline) {
+        if (!S.postBind) {
+          S.postBind = dev.createBindGroup({
+            layout: S.postLayout,
+            entries: [
+              { binding: 0, resource: { buffer: S.postBuf } },
+              { binding: 1, resource: S.texColor.createView() },
+              { binding: 2, resource: S.texInfo.createView() },
+              { binding: 3, resource: S.texOut.createView() }
+            ]
+          });
+        }
+        const dv = S.postView;
+        const zSpan = P.zmax - P.zmin;
+        dv.setFloat32(0, W, true);
+        dv.setFloat32(4, H, true);
+        dv.setFloat32(8, (0.35 / (zSpan > 0 ? zSpan : 1)) * 65535, true);
+        dv.setFloat32(12, 0, true);
+        const ink = pal.ink || [24, 26, 28];
+        dv.setFloat32(16, ink[0] / 255, true);
+        dv.setFloat32(20, ink[1] / 255, true);
+        dv.setFloat32(24, ink[2] / 255, true);
+        dv.setFloat32(28, 0, true);
+        if (!S.dimDone && GF.__dim) {
+          for (let i = 0; i < 256; i++) {
+            dv.setUint32(32 + i * 4, GF.__dim.d62[i], true);
+            dv.setUint32(1056 + i * 4, GF.__dim.d66[i], true);
+          }
+          S.dimDone = true;
+        }
+        dev.queue.writeBuffer(S.postBuf, 0, S.postView.buffer);
+        const cp = enc.beginComputePass();
+        cp.setPipeline(S.postPipe);
+        cp.setBindGroup(0, S.postBind);
+        cp.dispatchWorkgroups(Math.ceil(W / 8), Math.ceil(H / 8));
+        cp.end();
+      }
+
+      enc.copyTextureToBuffer({ texture: gpuOutline ? S.texOut : S.texColor }, { buffer: S.readColor, bytesPerRow: bpr, rowsPerImage: H }, { width: W, height: H });
+      if (wantInfo) enc.copyTextureToBuffer({ texture: S.texInfo }, { buffer: S.readInfo, bytesPerRow: bpr, rowsPerImage: H }, { width: W, height: H });
       dev.queue.submit([enc.finish()]);
 
       await S.readColor.mapAsync(GPUMapMode.READ);
-      await S.readInfo.mapAsync(GPUMapMode.READ);
+      if (wantInfo) await S.readInfo.mapAsync(GPUMapMode.READ);
       const srcC = new Uint8Array(S.readColor.getMappedRange());
-      const srcI = new Uint8Array(S.readInfo.getMappedRange());
+      const srcI = wantInfo ? new Uint8Array(S.readInfo.getMappedRange()) : null;
       const N = W * H;
       const bufC = new Uint8Array(N * 4);
-      const bufI = new Uint8Array(N * 4);
+      const bufI = wantInfo ? new Uint8Array(N * 4) : null;
       const rowB = W * 4;
       if (bpr === rowB) {
         bufC.set(srcC.subarray(0, N * 4));
-        bufI.set(srcI.subarray(0, N * 4));
+        if (srcI) bufI.set(srcI.subarray(0, N * 4));
       } else {
         for (let y = 0; y < H; y++) {
           bufC.set(srcC.subarray(y * bpr, y * bpr + rowB), y * rowB);
-          bufI.set(srcI.subarray(y * bpr, y * bpr + rowB), y * rowB);
+          if (srcI) bufI.set(srcI.subarray(y * bpr, y * bpr + rowB), y * rowB);
         }
       }
       S.readColor.unmap();
-      S.readInfo.unmap();
+      if (wantInfo) S.readInfo.unmap();
 
       // 轨道帧：与 WebGL2 一样只回颜色，不读元信息、不做勾线画风
       if (o.orbit) {
         return {
           w: W, h: H, rgba: new Uint8ClampedArray(bufC.buffer, 0, N * 4), gpu: true, webgpu: true, orbit: true,
+          map: { right: cam.right, up: cam.up, view: cam.view, camC: ps ? ps.c : null, camD: ps ? ps.D : 1, persp: ps ? ps.p : 0, ox: ox, oy: oy, ppm: ppm }
+        };
+      }
+
+      // 勾线已在 GPU 上落好，行序也是自上而下，CPU 这一帧完全不用再碰像素
+      if (gpuOutline) {
+        return {
+          w: W, h: H, rgba: new Uint8ClampedArray(bufC.buffer, 0, N * 4), gpu: true, webgpu: true, inkGpu: true,
           map: { right: cam.right, up: cam.up, view: cam.view, camC: ps ? ps.c : null, camD: ps ? ps.D : 1, persp: ps ? ps.p : 0, ox: ox, oy: oy, ppm: ppm }
         };
       }
