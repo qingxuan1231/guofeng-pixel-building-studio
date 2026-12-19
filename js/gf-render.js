@@ -1242,6 +1242,19 @@
 
   /* 取景规划：相机、取景窗、像素密度、深度范围。三个内核共用同一份，
      保证同一配方在任何后端上的画幅、ppm、偏移完全一致。 */
+  /* 取景要用的两样暂存：顶点投影数组（按最大面数复用）与环境物标签掩膜（按 mesh 缓存） */
+  let _plPx = null, _plPy = null;
+  const ENV_TAG_SET = new Set(['ground', '树', '假山', '水池', '幡', '石灯', '井', '碑', '钟', '鼓', '盆景', '拴马桩', '曲桥', '花池', '甬道']);
+  function envMask(mesh) {
+    const c = mesh.__envMask;
+    if (c && c.triCount === mesh.triCount) return c.mask;
+    const mask = new Uint8Array(mesh.triCount);
+    const tag = mesh.tag;
+    for (let t = 0; t < mesh.triCount; t++) mask[t] = ENV_TAG_SET.has(tag[t]) ? 1 : 0;
+    mesh.__envMask = { triCount: mesh.triCount, mask };
+    return mask;
+  }
+
   function planFrame(mesh, o) {
       const ppmBase = o.ppm || 25;
       const preview = !!o.preview;
@@ -1309,11 +1322,15 @@
         by0 = ccy - bh * 0.5; by1 = ccy + bh * 0.5;
       } else {
         const n = mesh.triCount * 3;
-        const px = new Float32Array(n), py = new Float32Array(n);
+        // 顶点投影的暂存数组每帧都要用：城池 177 万面 = 两个 21MB 的 Float32Array。
+        // 每帧新建一次等于每帧向 GC 丢 42MB，之前整帧 100ms 里有相当一部分是它。
+        if (!_plPx || _plPx.length < n) { _plPx = new Float32Array(n); _plPy = new Float32Array(n); }
+        const px = _plPx, py = _plPy;
         let minx = 1e9, maxx = -1e9, miny = 1e9, maxy = -1e9;
+        const flat = !ps;
         for (let i = 0; i < n; i++) {
           const vx = mesh.pos[i * 3], vy = mesh.pos[i * 3 + 1], vz = mesh.pos[i * 3 + 2];
-          const k = perspK(ps, (vx * view0[0] + vy * view0[1] + vz * view0[2]) - cdepth);
+          const k = flat ? 1 : perspK(ps, (vx * view0[0] + vy * view0[1] + vz * view0[2]) - cdepth);
           const sx = (vx * right0[0] + vz * right0[2]) * k;
           const sy = (vx * up0[0] + vy * up0[1] + vz * up0[2]) * k;
           px[i] = sx; py[i] = -sy;
@@ -1326,16 +1343,21 @@
           bx0 = minx - m2; bx1 = maxx + m2; by0 = miny - m2; by1 = maxy + m2;
         }
         if (o.focus !== false) {
-          const ENV_TAGS = ['ground', '树', '假山', '水池', '幡', '石灯', '井', '碑', '钟', '鼓', '盆景', '拴马桩', '曲桥', '花池', '甬道'];
+          // 环境物（地面/树/石/水…）不参与取景。原来这里是 ENV_TAGS.indexOf(mesh.tag[t])，
+          // 每个三角面要比 16 个字符串，城池 177 万面就是几千万次字符串比较。
+          // 改成按 mesh 缓存一张标签掩膜，逐面只查一次 Uint8。
+          const envM = envMask(mesh);
           let fx0 = 1e9, fx1 = -1e9, fy0 = 1e9, fy1 = -1e9, hit = 0;
           for (let t = 0; t < mesh.triCount; t++) {
-            if (ENV_TAGS.indexOf(mesh.tag[t]) >= 0) continue;
+            if (envM[t]) continue;
             hit++;
-            for (let k = 0; k < 3; k++) {
-              const p = t * 3 + k;
-              if (px[p] < fx0) fx0 = px[p]; if (px[p] > fx1) fx1 = px[p];
-              if (py[p] < fy0) fy0 = py[p]; if (py[p] > fy1) fy1 = py[p];
-            }
+            const p = t * 3;
+            if (px[p] < fx0) fx0 = px[p]; if (px[p] > fx1) fx1 = px[p];
+            if (py[p] < fy0) fy0 = py[p]; if (py[p] > fy1) fy1 = py[p];
+            if (px[p + 1] < fx0) fx0 = px[p + 1]; if (px[p + 1] > fx1) fx1 = px[p + 1];
+            if (py[p + 1] < fy0) fy0 = py[p + 1]; if (py[p + 1] > fy1) fy1 = py[p + 1];
+            if (px[p + 2] < fx0) fx0 = px[p + 2]; if (px[p + 2] > fx1) fx1 = px[p + 2];
+            if (py[p + 2] < fy0) fy0 = py[p + 2]; if (py[p + 2] > fy1) fy1 = py[p + 2];
           }
           if (hit > 0 && isFinite(fx0)) {
             const m = Math.max(0.55, Math.max(fx1 - fx0, fy1 - fy0) * 0.16);
