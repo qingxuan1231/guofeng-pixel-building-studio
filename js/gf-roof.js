@@ -31,12 +31,18 @@
   const RIB5 = [-0.5, 0.55, 1, 0.55, -0.5];   // 垄沟由 −0.3 加深到 −0.5：RIB 0.024 时凹曲 12 mm（原 7 mm 在 320 档只够一条浅线）
   const PROF2 = [1, -0.6];
 
-  /** 参数化曲面片：fn(u,v) -> [x,y,z] */
-  function patch(mb, nu, nv, fn, matA, matB, tag, rib) {
+  /** 参数化曲面片：fn(u,v) -> [x,y,z]
+   *  edgeCrest：让瓦垄在 u=0 / u=1 两条边落成“瓦顶”而不是“瓦沟”。
+   *  庑殿/歇山下檐这类两面在斜脊处相接的坡面必须打开它：两边都落瓦顶，
+   *  接缝处才是脊压脊；否则一侧瓦沟通到边，斜脊两侧一沟一顶，远看就是“跳垄”。
+   */
+  function patch(mb, nu, nv, fn, matA, matB, tag, rib, edgeCrest) {
     const amp = rib == null ? RIB : rib;
     const per = amp ? (GF.detail(2) ? 5 : 2) : 1;
     const NU = amp ? nu * per : nu;
     const prof = per === 5 ? RIB5 : PROF2;
+    // 相位：5 点断面里 RIB5[2] 是瓦顶，整体挪两位让 i=0 落在瓦顶；2 点断面 PROF2[0] 本就是瓦顶。
+    const PH = edgeCrest && per === 5 ? 2 : 0;
     // 檐口最外一行略收（35%），防止瓦垄在檐边形成一排“梳齿”；脊侧保持满垄高。
     const fade = (j) => (amp ? (per === 5 ? (j === 0 ? 0.35 : 1) : Math.min(1, j / Math.max(1, nv * 0.3))) : 0);
     // 剪边只在檐口最外一条窄带上：把 v 采样在 0 附近加密，第一条只有 5% 坡长（≈0.1–0.2 m），
@@ -53,7 +59,7 @@
       const row = [];
       for (let i = 0; i <= NU; i++) {
         const p = fn(i / NU, vs[j]);
-        if (amp) p[1] += amp * prof[i % per] * fade(vs[j] * nv);
+        if (amp) p[1] += amp * prof[(i + PH) % per] * fade(vs[j] * nv);
         row.push(p);
       }
       grid.push(row);
@@ -78,6 +84,82 @@
 
   // 檐角起翘：u 在两端（0/1）时最大
   const cornerLift = (u) => Math.pow(Math.abs(u * 2 - 1), 6);
+
+  /* 梯形坡面（庑殿四面、歇山下檐）：瓦垄必须**平行坡向、垄距恒定**。
+   * 旧做法把坡面按 u 等分，垄线随坡面收窄一起向脊心收拢：斜脊两侧成扇面、
+   * 两面垄位错开就“跳垄”，远看是一把折纸。
+   * 这里改成“世界坐标定垄”：垄位落在 world 轴上（k*垄距），垄线是直的、等距；
+   * 坡面两端被斜脊自然裁断，断口交给斜当沟＋垂脊压住——就是实物的排山瓦垄。
+   * axis：垄的横向坐标取 p[axis]（前后坡取 x=0、左右坡取 z=2）。
+   */
+  function hipSlope(mb, o) {
+    const { fn, nv, pitch, matA, matB, tag, axis } = o;
+    const P = 5, prof = RIB5, amp = RIB;
+    const step = pitch / P;                 // 每垄 5 个断面点：沟-坡-顶-坡-沟
+    // 断面：按 world 坐标求瓦垄高度（0=瓦顶，与 RIB5[2] 对齐）
+    const ribOf = (c) => {
+      const ph = (((c / pitch) % 1) + 1) % 1;
+      const f = ph * P, k = Math.floor(f) % P, fr = f - Math.floor(f);
+      const a = prof[k], b = prof[(k + 1) % P];
+      return amp * (a + (b - a) * fr);
+    };
+    const vs = [];
+    if (TRIM && nv >= 3) {
+      vs.push(0, 0.05);
+      for (let j = 1; j <= nv; j++) if (j / nv > 0.0501) vs.push(j / nv);
+    } else {
+      for (let j = 0; j <= nv; j++) vs.push(j / nv);
+    }
+    const rows = [];
+    for (let j = 0; j < vs.length; j++) {
+      const v = vs[j];
+      const c0 = fn(0, v)[axis], c1 = fn(1, v)[axis];
+      const span = c1 - c0;
+      // 檐口行（j=0）瓦垄收 35%：与 patch() 同一口径，防止檐边一排梳齿
+      const f0 = j === 0 ? 0.35 : 1;
+      const cols = [c0];
+      const m0 = Math.ceil((c0 + 1e-6) / step), m1 = Math.floor((c1 - 1e-6) / step);
+      for (let m = m0; m <= m1; m++) { const c = m * step; if (c > c0 + 1e-6 && c < c1 - 1e-6) cols.push(c); }
+      cols.push(c1);
+      const pts = cols.map((c) => {
+        const t = span ? (c - c0) / span : 0;
+        const p = fn(t, v).slice();
+        p[1] += ribOf(c) * f0;
+        return { c, p };
+      });
+      rows.push(pts);
+    }
+    // 相邻两行取列并集缝合：列数随坡面收窄而变，不缝会留 T 型缝
+    for (let j = 0; j < rows.length - 1; j++) {
+      const R0 = rows[j], R1 = rows[j + 1];
+      const c0 = Math.min(R0[0].c, R1[0].c), c1 = Math.max(R0[R0.length - 1].c, R1[R1.length - 1].c);
+      // 一行在某个 world 坐标上的点（超出本行范围就钳到端点）
+      const at = (R, c) => {
+        if (c <= R[0].c) return R[0].p;
+        if (c >= R[R.length - 1].c) return R[R.length - 1].p;
+        let lo = 0, hi = R.length - 1;
+        while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (R[mid].c <= c) lo = mid; else hi = mid; }
+        const A = R[lo], B = R[hi];
+        const t = (c - A.c) / (B.c - A.c || 1);
+        return [A.p[0] + (B.p[0] - A.p[0]) * t, A.p[1] + (B.p[1] - A.p[1]) * t, A.p[2] + (B.p[2] - A.p[2]) * t];
+      };
+      // 并集列
+      const set = new Map();
+      for (const q of R0) set.set(+q.c.toFixed(4), q.c);
+      for (const q of R1) set.set(+q.c.toFixed(4), q.c);
+      const cs = [...set.values()].sort((a, b) => a - b).filter((c) => c >= c0 - 1e-6 && c <= c1 + 1e-6);
+      for (let i = 0; i < cs.length - 1; i++) {
+        const ca = cs[i], cb = cs[i + 1];
+        if (cb - ca < 1e-6) continue;
+        const a = at(R0, ca), b = at(R0, cb), c = at(R1, cb), d = at(R1, ca);
+        const mid = (ca + cb) / 2;
+        const ribIdx = Math.floor(mid / pitch);
+        let mat = (GF.detail(2) || ribIdx % 2 === 0) ? matA : matB;
+        if (TRIM && j === 0) mat = TRIM;
+        mb.quad(a, b, c, d, mat, tag);
+      }
+    }
+  }
 
   /* 环形屋面（攒尖 / 腰檐）的瓦垄：
    * 这类屋面沿边参数 u 展开，瓦垄必须按“每条边多少垄”对齐，
@@ -349,6 +431,28 @@
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) {
         const pts = ptsAlong(sx, sz);
+        // 斜当沟：沿斜脊先压一条平瓦带（实物就是当沟瓦压在斜脊底下）。
+        // 坡面是梯形、瓦垄按 u 等分，收脊处垄距被压成扇形；不盖这条，
+        // 斜脊两侧永远是“锯齿跳垄”。带宽 0.34 m，高出瓦顶 2.6 cm，垂脊再压在上面。
+        if (det >= 1) {
+          const DG = o.tileEnd || o.tile;
+          const HW = 0.17;
+          let prevL = null, prevR = null;
+          const N = pts.length;
+          for (let i = 0; i < N; i++) {
+            const t = i / (N - 1);
+            const q = hipAt(sx, sz, t);
+            const qa = hipAt(sx, sz, Math.max(0, t - 0.02));
+            const qb = hipAt(sx, sz, Math.min(1, t + 0.02));
+            let dx = qb[0] - qa[0], dz = qb[2] - qa[2];
+            const dl = Math.hypot(dx, dz) || 1;
+            dx /= dl; dz /= dl;
+            const L = [q[0] + dz * HW, q[1] + 0.026, q[2] - dx * HW];
+            const R = [q[0] - dz * HW, q[1] + 0.026, q[2] + dx * HW];
+            if (prevL) mb.quad(prevL, prevR, R, L, DG, o.tag + '·斜当沟');
+            prevL = L; prevR = R;
+          }
+        }
         for (let i = 0; i < pts.length - 1; i++) {
           const a = pts[i], b = pts[i + 1];
           for (const L of LAY) {
@@ -571,10 +675,12 @@
       return [cx + x, y, cz + z];
     };
 
-    patch(mb, nu, nv, slopeZ(1), o.tile, o.tileB, o.tag + '·前坡');
-    patch(mb, nu, nv, slopeZ(-1), o.tile, o.tileB, o.tag + '·后坡');
-    patch(mb, Math.max(6, bands(ze * 2)), nv, slopeX(1), o.tile, o.tileB, o.tag + '·右坡');
-    patch(mb, Math.max(6, bands(ze * 2)), nv, slopeX(-1), o.tile, o.tileB, o.tag + '·左坡');
+    // 四面坡：瓦垄按世界坐标等距平行铺（斜脊处自然裁断），不再随坡面收窄扇开
+    const pitch = (2 * xe) / nu;
+    hipSlope(mb, { fn: slopeZ(1), nv, pitch, matA: o.tile, matB: o.tileB, tag: o.tag + '·前坡', axis: 0 });
+    hipSlope(mb, { fn: slopeZ(-1), nv, pitch, matA: o.tile, matB: o.tileB, tag: o.tag + '·后坡', axis: 0 });
+    hipSlope(mb, { fn: slopeX(1), nv, pitch, matA: o.tile, matB: o.tileB, tag: o.tag + '·右坡', axis: 2 });
+    hipSlope(mb, { fn: slopeX(-1), nv, pitch, matA: o.tile, matB: o.tileB, tag: o.tag + '·左坡', axis: 2 });
 
     // 檐下木作：四面各排一溜椽子，先把瓦面与斗栱之间垫实
     rafterBandUV(mb, slopeZ(1), o, o.tag + '·前檐椽');
@@ -857,10 +963,12 @@
       const y = yb + (y1 - yb) * curve(v) + up * cornerLift(u) * Math.pow(1 - v, 1.5);
       return [cx + x, y, cz + z];
     };
-    patch(mb, bands(xe * 2), nvLow, lowZ(1), o.tile, o.tileB, o.tag + '·下檐前');
-    patch(mb, bands(xe * 2), nvLow, lowZ(-1), o.tile, o.tileB, o.tag + '·下檐后');
-    patch(mb, bands(ze * 2), nvLow, lowX(1), o.tile, o.tileB, o.tag + '·下檐右');
-    patch(mb, bands(ze * 2), nvLow, lowX(-1), o.tile, o.tileB, o.tag + '·下檐左');
+    // 下檐四坡：与庑殿同一口径，瓦垄按世界坐标等距平行铺
+    const pitchLow = (2 * xe) / bands(xe * 2);
+    hipSlope(mb, { fn: lowZ(1), nv: nvLow, pitch: pitchLow, matA: o.tile, matB: o.tileB, tag: o.tag + '·下檐前', axis: 0 });
+    hipSlope(mb, { fn: lowZ(-1), nv: nvLow, pitch: pitchLow, matA: o.tile, matB: o.tileB, tag: o.tag + '·下檐后', axis: 0 });
+    hipSlope(mb, { fn: lowX(1), nv: nvLow, pitch: pitchLow, matA: o.tile, matB: o.tileB, tag: o.tag + '·下檐右', axis: 2 });
+    hipSlope(mb, { fn: lowX(-1), nv: nvLow, pitch: pitchLow, matA: o.tile, matB: o.tileB, tag: o.tag + '·下檐左', axis: 2 });
     // 下檐檐下木作：四坡各排椽（上檐坐在收山线以内，檐下看不见，不排）
     rafterBandUV(mb, lowZ(1), o, o.tag + '·下檐前椽');
     rafterBandUV(mb, lowZ(-1), o, o.tag + '·下檐后椽');
