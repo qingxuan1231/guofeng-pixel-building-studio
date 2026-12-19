@@ -317,55 +317,73 @@
   function addHipRidges(mb, cx, cz, xe, ze, xr, yb, rise, o) {
     const RD = ridgeOf(o);
     const det = GF.detailLevel();
-    // 沿四条斜脊铺细石条（简化：把檐角到脊端的折线串起来）
-    // 步数按脊长 0.22 m 动态计算，避免固定 5 段在长脊上产生 >0.55m 大段
+    const up = o.upturn == null ? 0.35 : o.upturn;
+    // 斜脊线＝斜脊与瓦面的交线：y 必须带角部起翘的衰减 up*(1-t)^1.5（与 slopeZ/slopeX 同式）。
+    // 老版只在檐角那一点加 up，中段脊比瓦面还低 0.12 m —— 长脊的中段整条被瓦面吞掉，
+    // 庑殿只剩一条坡面折线、看不到脊，斜看就像一张折纸。
+    const hipAt = (sx, sz, t) => {
+      const x = sx * V.lerp(xe, xr, t);
+      const z = sz * V.lerp(ze, 0, t);
+      const y = yb + rise * curve(t) + up * Math.pow(1 - t, 1.5);
+      return [cx + x, y, cz + z];
+    };
+    // 瓦垄凸起 2.4 cm：脊底从瓦顶以上起，别把脊腰切进瓦沟
+    const LIFT = 0.028;
     const ptsAlong = (sx, sz) => {
       const out = [];
       const rLen = Math.max(0.3, Math.hypot(xe - xr, ze, rise));
       const steps = Math.max(3, Math.round(rLen / 0.22));
       for (let i = 0; i <= steps; i++) {
-        const t = i / steps;
-        const x = sx * V.lerp(xe, xr, t);
-        const z = sz * V.lerp(ze, 0, t);
-        const y = yb + rise * curve(t) + (i === 0 ? o.upturn || 0.3 : 0);
-        out.push([cx + x, y + 0.04, cz + z]);
+        const p = hipAt(sx, sz, i / steps);
+        out.push([p[0], p[1] + LIFT, p[2]]);
       }
       return out;
     };
+    // 垂脊断面比正脊小一号（清制：垂脊脊筒高约正脊 6 成）：
+    // 脊座小出挑 → 脊筒收分 → 脊帽出唇，中档以上三层，低档一根方脊。
+    const LAY = det >= 2
+      ? [{ w: 0.30, h: 0.055, y: 0.014, t: '·垂脊座' },
+         { w: 0.24, h: 0.100, y: 0.075, t: '·垂脊身' },
+         { w: 0.32, h: 0.045, y: 0.146, t: '·垂脊帽' }]
+      : [{ w: 0.22, h: 0.110, y: 0.055, t: '·垂脊' }];
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) {
         const pts = ptsAlong(sx, sz);
         for (let i = 0; i < pts.length - 1; i++) {
-          GF.beamBetween(mb, pts[i], pts[i + 1], 0.16, 0.12, RD, o.tag + '·垂脊', i === 0 ? 'both' : 'end');
+          const a = pts[i], b = pts[i + 1];
+          for (const L of LAY) {
+            // 同一段的三层：脊身塞进座里 5 mm、脊帽压进脊身 5 mm，层间不留同面盖板
+            const dy = L.y - (L.t === '·垂脊身' ? 0.005 : L.t === '·垂脊帽' ? 0.005 : 0);
+            GF.beamBetween(mb, [a[0], a[1] + dy, a[2]], [b[0], b[1] + dy, b[2]],
+              L.w, L.h, RD, o.tag + L.t, i === 0 ? 'both' : 'end');
+          }
         }
         // 檐角套兽：包住角梁头的兽面，微微向下颌
         const tip = pts[0];
-        mb.taper(tip[0], tip[2], 0.24, 0.24, 0.15, 0.15, tip[1] + 0.12, tip[1] - 0.03, RD, o.tag + '·套兽');
-        mb.boxC(tip[0], tip[2], 0.1, 0.16, tip[1] - 0.1, tip[1] + 0.02, RD, o.tag + '·套兽颌');
+        mb.taper(tip[0], tip[2], 0.26, 0.26, 0.16, 0.16, tip[1] + 0.14, tip[1] - 0.03, RD, o.tag + '·套兽');
+        mb.boxC(tip[0], tip[2], 0.11, 0.17, tip[1] - 0.1, tip[1] + 0.02, RD, o.tag + '·套兽颌');
 
-        // 走兽（仙人骑凤 + 若干蹲兽）：320 档才做，沿垂脊自檐角向脊端排。
-        // 蹲兽个数按建筑等级（o.beasts）分级：0=素脊（民居可无）、1~2=一级（门楼城楼）、
-        // 3~4=三只役兽（三间重檐）、5~6=五只（殿堂）、≥7=七只（宫顶）；
-        // 与清制“走兽以三、五、七、九递增，唯异教不能过九”相应。
+        if (det >= 2 && (o.beasts || 0) >= 1) {
+          // 垂兽：垂脊中段（约 45% 处）压在脊上的兽座 + 兽身，清制垂脊必有一尊
+          const m = hipAt(sx, sz, 0.45);
+          mb.boxC(m[0], m[2], 0.30, 0.26, m[1] + 0.10, m[1] + 0.26, RD, o.tag + '·垂兽座');
+          mb.taper(m[0], m[2], 0.20, 0.22, 0.14, 0.16, m[1] + 0.24, m[1] + 0.46, RD, o.tag + '·垂兽');
+          mb.boxC(m[0], m[2], 0.13, 0.15, m[1] + 0.44, m[1] + 0.54, RD, o.tag + '·垂兽首');
+        }
         if (det >= 3) {
           const gb = o.beasts || 0;
           if (gb >= 1) {
           const nBeast = gb <= 2 ? 1 : gb <= 4 ? 3 : gb <= 6 ? 5 : 7;
-          const at = (t) => {
-            const x = sx * V.lerp(xe, xr, t);
-            const z = sz * V.lerp(ze, 0, t);
-            const y = yb + rise * curve(t);
-            return [cx + x, y, cz + z];
-          };
+          const at = (t) => hipAt(sx, sz, t);
           // 仙人骑凤：位置最靠檐角，形体最高
           const fi = at(0.03);
-          mb.taper(fi[0], fi[2], 0.14, 0.16, 0.1, 0.12, fi[1] + 0.08, fi[1] + 0.34, RD, o.tag + '·仙人');
-          mb.boxC(fi[0], fi[2], 0.12, 0.13, fi[1] + 0.32, fi[1] + 0.42, RD, o.tag + '·仙人首');
+          mb.taper(fi[0], fi[2], 0.14, 0.16, 0.1, 0.12, fi[1] + LIFT + 0.02, fi[1] + LIFT + 0.34, RD, o.tag + '·仙人');
+          mb.boxC(fi[0], fi[2], 0.12, 0.13, fi[1] + LIFT + 0.32, fi[1] + LIFT + 0.42, RD, o.tag + '·仙人首');
           for (let b = 0; b < nBeast; b++) {
             const t = 0.1 + b * 0.045;
             const p = at(t);
-            mb.taper(p[0], p[2], 0.11, 0.13, 0.09, 0.1, p[1] + 0.06, p[1] + 0.24, RD, o.tag + '·走兽');
-            mb.boxC(p[0], p[2], 0.1, 0.11, p[1] + 0.22, p[1] + 0.3, RD, o.tag + '·兽首');
+            mb.taper(p[0], p[2], 0.11, 0.13, 0.09, 0.1, p[1] + LIFT + 0.02, p[1] + LIFT + 0.24, RD, o.tag + '·走兽');
+            mb.boxC(p[0], p[2], 0.1, 0.11, p[1] + LIFT + 0.22, p[1] + LIFT + 0.3, RD, o.tag + '·兽首');
           }
           }
         }
