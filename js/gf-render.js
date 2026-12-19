@@ -66,6 +66,10 @@
   }
 
   /* ----------------------------- 阴影贴图 ----------------------------- */
+  // 阴影网格边长：预览 0.22m、导出 0.13m。原先 0.32/0.18 在院里那圈影子上能明显看出
+  // 一格一格的方齿；加密到 0.22 后配合双线性边沿，才像真的影子。
+  const SH_CELL_P = 0.22;
+  const SH_CELL_F = 0.13;
   function buildShadow(mesh, bounds, light, cell, skipSmall) {
     const kx = -light[0] / light[1];
     const kz = -light[2] / light[1];
@@ -120,6 +124,26 @@
     const j = Math.floor((z - sh.minZ) / sh.cell);
     if (i < 0 || j < 0 || i >= sh.gw || j >= sh.gh) return 0;
     return sh.grid[j * sh.gw + i];
+  }
+
+  /* 双线性采样：把 0/1 的硬掩膜插值成 0~1 的「遮挡率」。
+   * 单点采样时影子边沿是按网格格边走的，一格 0.22m 就是一排硬台阶（低密度下像贴纸）；
+   * 插值之后边沿摊开成半个格宽的渐变，像素化画风里就是自然的软边。
+   * 网格外一律当无遮挡，所以网格边界不会出现暗框。 */
+  function sampleShadowSmooth(sh, x, z) {
+    if (!sh) return 0;
+    const gx = (x - sh.minX) / sh.cell - 0.5;
+    const gz = (z - sh.minZ) / sh.cell - 0.5;
+    const i0 = Math.floor(gx), j0 = Math.floor(gz);
+    const tx = gx - i0, tz = gz - j0;
+    const gw = sh.gw, gh = sh.gh, g = sh.grid;
+    const at = (i, j) => (i < 0 || j < 0 || i >= gw || j >= gh) ? 0 : g[j * gw + i] * (1 / 255);
+    const a = at(i0, j0), b2 = at(i0 + 1, j0), c2 = at(i0, j0 + 1), d2 = at(i0 + 1, j0 + 1);
+    const v = (a + (b2 - a) * tx) * (1 - tz) + (c2 + (d2 - c2) * tx) * tz;
+    // 收口：双线性插值本身是整格宽的渐变，直接用会让影子糊成一团棉花；
+    // 压到 0.32~0.68 之间再做 smoothstep，边沿只留约三分之一格的过渡，锯齿没了但轮廓还是利落。
+    const s2 = Math.min(1, Math.max(0, (v - 0.32) / 0.36));
+    return s2 * s2 * (3 - 2 * s2);
   }
 
   /* --------------------- 手绘风格化后处理 --------------------- */
@@ -539,14 +563,14 @@
 
     // 结构细节一律满精度：预览只在“算多少像素”“跳过被挡的面”“阴影粗糙度”上省，
     // 斗拱、瓦垄、窗棂、起翘这些看得见的东西不降档（细节按密度 320 的标准做）
-    const shKey = (preview ? 'P' : 'F') + '|' + light.join(',') + '|' + (preview ? 0.32 : 0.18);
+    const shKey = (preview ? 'P' : 'F') + '|' + light.join(',') + '|' + (preview ? SH_CELL_P : SH_CELL_F);
     let sh = null;
     if (shadowOn) {
       // 阴影网格只跟光向与网格粗细有关，和视角无关：同一份网格在转动视角时直接复用
       const cache = mesh.__shCache;
       if (cache && cache.key === shKey) sh = cache.sh;
       else {
-        sh = buildShadow(mesh, b, light, preview ? 0.32 : 0.18, preview);
+        sh = buildShadow(mesh, b, light, preview ? SH_CELL_P : SH_CELL_F, preview);
         mesh.__shCache = { key: shKey, sh };
       }
     }
@@ -785,10 +809,15 @@
           if (isGround) {
             const wxp = w0 * wx0 + w1 * wx1 + w2 * wx2;
             const wzp = w0 * wz0 + w1 * wz1 + w2 * wz2;
-            if (sh && sampleShadow(sh, wxp, wzp)) {
-              // 阴影里整体压暗，保持材质色相
-              const lo = ramp[Math.max(0, idx - 1)];
-              c0 = lo[0] * 0.86; c1 = lo[1] * 0.86; c2 = lo[2] * 0.88;
+            if (sh) {
+              const sv = sampleShadowSmooth(sh, wxp, wzp);
+              if (sv > 0.004) {
+                // 阴影里整体压暗，保持材质色相；sv 是遮挡率，边沿按比例过渡（与 GL/WGSL 同式）
+                const lo = ramp[Math.max(0, idx - 1)];
+                c0 += (lo[0] * 0.86 - c0) * sv;
+                c1 += (lo[1] * 0.86 - c1) * sv;
+                c2 += (lo[2] * 0.88 - c2) * sv;
+              }
             }
             // 铺装是真实几何方砖，这里只保留轻微色温变化，不再叠程序化石缝
             const tone = 0.98 + 0.02 * (((Math.floor(wxp * 0.8) * 7 + Math.floor(wzp * 0.8) * 5) % 3) / 2);
@@ -979,6 +1008,11 @@
     'layout(location=0) out vec4 oCol;',
     'layout(location=1) out vec4 oInfo;',
     'float hashf(float v) { return fract(sin(v * 12.9898) * 43758.5453); }',
+    // 阴影网格取样：网格外当无遮挡（0），越界的 texelFetch 是未定义行为，必须自己挡
+    'float shAt(ivec2 ij) {',
+    '  if (ij.x < 0 || ij.y < 0 || ij.x >= int(u_shSize.x) || ij.y >= int(u_shSize.y)) return 0.0;',
+    '  return texelFetch(u_shTex, ij, 0).r;',
+    '}',
     'void main() {',
     '  if (v_wpos.y > u_clipY) discard;   // 落成演示：按世界高度裁掉还没长出来的部分',
     '  if (u_dbg > 1.5) {',
@@ -1036,11 +1070,17 @@
     '  }',
     '  if (gnd) {',
     '    if (u_shadow > 0.5) {',
-    '      vec2 g2 = (vec2(v_wpos.x, v_wpos.z) - u_shMeta.xy) / u_shMeta.z;',
-    '      ivec2 ij = ivec2(floor(g2.x), floor(g2.y));',
-    '      if (ij.x >= 0 && ij.y >= 0 && ij.x < int(u_shSize.x) && ij.y < int(u_shSize.y)) {',
-    '        float shv = texelFetch(u_shTex, ij, 0).r;',
-    '        if (shv > 0.5) c = u_ramps[mi * 3 + max(0, idx - 1)] * vec3(0.86, 0.86, 0.88);',
+    // 双线性取遮挡率 0~1：边沿是一段过渡，不是按格子走的硬台阶（与 CPU 侧 sampleShadowSmooth 同式）
+    '      vec2 g2 = (vec2(v_wpos.x, v_wpos.z) - u_shMeta.xy) / u_shMeta.z - vec2(0.5, 0.5);',
+    '      vec2 f2 = floor(g2);',
+    '      vec2 t2 = g2 - f2;',
+    '      ivec2 i0 = ivec2(f2);',
+    '      float raw = mix(mix(shAt(i0), shAt(i0 + ivec2(1, 0)), t2.x),',
+    '                     mix(shAt(i0 + ivec2(0, 1)), shAt(i0 + ivec2(1, 1)), t2.x), t2.y);',
+    '      float sv = smoothstep(0.32, 0.68, raw);',
+    '      if (sv > 0.004) {',
+    '        vec3 base = u_ramps[mi * 3 + max(0, idx - 1)] * vec3(0.86, 0.86, 0.88);',
+    '        c = mix(c, base, sv);',
     '      }',
     '    }',
     '    c *= 0.98 + 0.02 * float(int(mod(floor(v_wpos.x * 0.8) * 7.0 + floor(v_wpos.z * 0.8) * 5.0, 3.0))) / 2.0;',
@@ -1515,6 +1555,8 @@
   GF.__planFrame = planFrame;
   GF.__finishFrame = finishFrame;
   GF.__buildShadow = buildShadow;
+  // 网格粗细只有一处定义，WebGPU 内核从这儿取，别再各自写死
+  GF.__shCell = { p: SH_CELL_P, f: SH_CELL_F };
   GF.__grainK = grainK;
   GF.renderGPU = function (mesh, o) {
     const tAll = o.timing ? Date.now() : 0;
@@ -1560,11 +1602,11 @@
       // 阴影网格（与 CPU 同参数：预览 0.32m、跳小面）；只跟光向与网格粗细有关，与视角无关，可直接复用
       let sh = null;
       if (shadowOn) {
-        const shKey = (preview ? 'P' : 'F') + '|' + light.join(',') + '|' + (preview ? 0.32 : 0.18);
+        const shKey = (preview ? 'P' : 'F') + '|' + light.join(',') + '|' + (preview ? SH_CELL_P : SH_CELL_F);
         const cache = mesh.__shCache;
         if (cache && cache.key === shKey) sh = cache.sh;
         else {
-          sh = buildShadow(mesh, b, light, preview ? 0.32 : 0.18, preview);
+          sh = buildShadow(mesh, b, light, preview ? SH_CELL_P : SH_CELL_F, preview);
           mesh.__shCache = { key: shKey, sh };
         }
         if (sh && sh.gw * sh.gh > 0) {

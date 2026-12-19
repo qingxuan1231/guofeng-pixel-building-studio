@@ -79,6 +79,12 @@ struct FOut {
   @location(1) info : vec4<f32>,
 };
 
+// 阴影网格取样：网格外当无遮挡（0）。textureLoad 越界是未定义值，必须自己挡
+fn shAt(ij : vec2<i32>) -> f32 {
+  if (ij.x < 0 || ij.y < 0 || ij.x >= i32(U.sh2.x) || ij.y >= i32(U.sh2.y)) { return 0.0; }
+  return textureLoad(shTex, ij, 0).r;
+}
+
 @fragment
 fn fs(i : VOut) -> FOut {
   var out : FOut;
@@ -148,18 +154,19 @@ fn fs(i : VOut) -> FOut {
 
   if (gnd) {
     if (U.sh.w > 0.5) {
-      let g2 = (vec2<f32>(wx, wz) - U.sh.xy) / U.sh.z;
-      let ij = vec2<i32>(i32(floor(g2.x)), i32(floor(g2.y)));
-      let gw = i32(U.sh2.x);
-      let gh = i32(U.sh2.y);
-      if (ij.x >= 0 && ij.y >= 0 && ij.x < gw && ij.y < gh) {
-        // 与 WebGL2 保持一致：R8 归一化后仍按 0.5 比较（该分支当前两条链路都不触发，
-        // 保留同式是为了三后端像素严格对齐，阴影修复另行统一处理）
-        let shv = textureLoad(shTex, ij, 0).r;
-        if (shv > 0.5) {
-          let idx2 = max(0, idx - 1);
-          c = U.ramps[mi * 3 + idx2].rgb * vec3<f32>(0.86, 0.86, 0.88);
-        }
+      // 双线性取遮挡率 0~1（与 GL/CPU 同式）：边沿摊开成半格渐变，不再按格边走出硬台阶
+      let g2 = (vec2<f32>(wx, wz) - U.sh.xy) / U.sh.z - vec2<f32>(0.5, 0.5);
+      let f2 = floor(g2);
+      let t2 = g2 - f2;
+      let i0 = vec2<i32>(i32(f2.x), i32(f2.y));
+      let raw = mix(mix(shAt(i0), shAt(i0 + vec2<i32>(1, 0)), t2.x),
+                    mix(shAt(i0 + vec2<i32>(0, 1)), shAt(i0 + vec2<i32>(1, 1)), t2.x), t2.y);
+      // 与 GL/CPU 同一条收口曲线：只留约三分之一格的过渡，软边但不糊
+      let sv = smoothstep(0.32, 0.68, raw);
+      if (sv > 0.004) {
+        let idx2 = max(0, idx - 1);
+        let base = U.ramps[mi * 3 + idx2].rgb * vec3<f32>(0.86, 0.86, 0.88);
+        c = mix(c, base, sv);
       }
     }
     let gh2 = fract((floor(wx * 0.8) * 7.0 + floor(wz * 0.8) * 5.0) / 3.0) * 3.0;
@@ -415,11 +422,12 @@ fn fs(i : VOut) -> FOut {
       let sh = null;
       if (shadowOn) {
         const light = P.light;
-        const shKey = (preview ? 'P' : 'F') + '|' + light.join(',') + '|' + (preview ? 0.32 : 0.18);
+        const cell = preview ? GF.__shCell.p : GF.__shCell.f;
+        const shKey = (preview ? 'P' : 'F') + '|' + light.join(',') + '|' + cell;
         const cache = mesh.__shCache;
         if (cache && cache.key === shKey) sh = cache.sh;
         else {
-          sh = GF.__buildShadow(mesh, P.b, light, preview ? 0.32 : 0.18, preview);
+          sh = GF.__buildShadow(mesh, P.b, light, cell, preview);
           mesh.__shCache = { key: shKey, sh };
         }
       }
