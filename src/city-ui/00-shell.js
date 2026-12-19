@@ -10,7 +10,9 @@
     zoom: 1, panX: 0, panY: 0,
     busy: false, pending: false, preset: 'water',
     pendingRender: false,
-    orbitStickPPM: 0
+    orbitStickPPM: 0,
+    // 实时三维视图开关（Three.js 直画，不走像素内核）；25-viewer 里切
+    live: false
   };
 
   /* 渲染内核三档：webgpu（WebGPU） / gl（WebGL2 硬件光栅） / cpu（软件光栅）。与古建页共用同一个记忆。 */
@@ -52,6 +54,13 @@
     if (!glOk && state.backend !== 'cpu') setBackend('cpu');
     const gi = glOk && GF.gpuInfo ? GF.gpuInfo() : null;
     const wi = GF.webgpuInfo ? GF.webgpuInfo() : null;
+    // 实时档走 Three.js，不经过像素内核，这里如实显示，避免挂着 WebGPU 的牌子
+    if (state.live) {
+      b.textContent = 'Three.js';
+      b.classList.add('ghost');
+      b.title = '实时视图由 Three.js（WebGL）直接渲染，不经过像素内核；点「出图」回到像素画布，用 ' + (MODE_LABEL[state.backend] || 'CPU');
+      return;
+    }
     b.textContent = MODE_LABEL[state.backend] || 'CPU';
     b.classList.toggle('ghost', state.backend === 'cpu');
     b.title = state.backend === 'webgpu'

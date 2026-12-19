@@ -94,8 +94,11 @@
 
     const b = $('#btnLive');
     if (b) {
-      b.textContent = on ? '出图' : '实时';
+      // 只报当前状态，不报「点了会去哪」；跟旁边的内核按钮口径一致
+      b.textContent = on ? '实时' : '出图';
       b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      b.title = on ? '当前：实时三维视图 · 点一下回到像素出图' : '当前：像素出图 · 点一下进实时三维视图（拖动环视 / 滚轮缩放）';
     }
     const modeBtn = $('#btnMode');
     if (modeBtn) modeBtn.disabled = on;
@@ -134,6 +137,8 @@
       GF.viewerCoarse(false);
       if (state.mesh) rebuild(true);
     }
+    // 内核按钮跟着报状态（实时档显示 Three.js）
+    if (typeof paintMode === 'function') paintMode();
   }
 
   /* ---------- 轨道交互 ---------- */
@@ -266,7 +271,8 @@
   window.addEventListener('load', () => {
     let saved = null;
     try { saved = localStorage.getItem('gf.liveCity'); } catch (e) {}
-    if (saved === 'on' && state.mesh) setLive(true);
+    // 默认进实时，只有明确存过 off 才停在像素出图
+    if (saved !== 'off' && state.mesh) setLive(true);
   });
 })();
 

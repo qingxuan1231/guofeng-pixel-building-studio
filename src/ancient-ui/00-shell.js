@@ -25,6 +25,8 @@
     barMode: 'env',
     compGroup: '树',
     grid: true,
+    // 实时三维视图开关（Three.js 直画，不走像素内核）；41-viewer 里切
+    live: false,
     // 编辑面板折叠状态：false 展开 / true 收成标题条（点标题可再展开，不彻底消失）
     compFold: false
   };
@@ -132,6 +134,14 @@
     if (!glOk && state.backend !== 'cpu') setBackend('cpu');
     const gi = glOk && GF.gpuInfo ? GF.gpuInfo() : null;
     const wi = GF.webgpuInfo ? GF.webgpuInfo() : null;
+    // 实时档不经过像素内核（Three.js 直接画 WebGL），这里如实显示 Three.js，
+    // 免得实时视图挂着「WebGPU」的牌子、让人以为实时也是它在算
+    if (state.live) {
+      b.textContent = 'Three.js';
+      b.classList.add('ghost');
+      b.title = '实时视图由 Three.js（WebGL）直接渲染，不经过像素内核；点「出图」回到像素画布，用 ' + (MODE_LABEL[state.backend] || 'CPU');
+      return;
+    }
     b.textContent = MODE_LABEL[state.backend] || 'CPU';
     b.classList.toggle('ghost', state.backend === 'cpu');
     b.title = state.backend === 'webgpu'

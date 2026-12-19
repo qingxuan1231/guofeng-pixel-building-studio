@@ -90,11 +90,15 @@
     state.live = !!on;
     try { localStorage.setItem('gf.liveMode', on ? 'on' : 'off'); } catch (e) {}
 
+    // 按钮文字显示「现在是哪一档」，不再显示「点了会去哪」：
+    // 之前实时档写着“出图”、出图档写着“实时”，跟旁边的 WebGPU/GPU/CPU（那是状态）
+    // 语义相反，看着就像慢了一拍。现在两个按钮都只报状态，动作写在 title 里。
     const b = $('#btnLive');
     if (b) {
-      b.textContent = on ? '出图' : '实时';
+      b.textContent = on ? '实时' : '出图';
       b.classList.toggle('on', on);
-      b.title = on ? '当前：实时三维视图；点一下回到像素出图' : '当前：像素出图；点一下进实时三维视图（拖动即可环视）';
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      b.title = on ? '当前：实时三维视图 · 点一下回到像素出图' : '当前：像素出图 · 点一下进实时三维视图（拖动环视 / 滚轮缩放）';
     }
     const cut = $('#btnCut'), gridBtn = $('#btnGrid'), modeBtn = $('#btnMode');
     document.body.classList.toggle('live-mode', on);
@@ -152,6 +156,8 @@
       GF.viewerCoarse(false);
       if (state.mesh) rebuild(true);
     }
+    // 左边那颗内核按钮也要跟着报当前状态（实时档显示 Three.js）
+    if (typeof paintMode === 'function') paintMode();
   }
 
   /* ---------- 轨道交互（实时画布自己接管指针） ---------- */
@@ -321,7 +327,9 @@
   window.addEventListener('load', () => {
     let saved = null;
     try { saved = localStorage.getItem('gf.liveMode'); } catch (e) {}
-    if (saved === 'on' && state.mesh) setLive(true);
+    // 默认进实时：只有明确存过 off 才停在像素出图。实时档在普通独显/核显上就能跑满帧，
+    // 打开就能转着看比先给一张静态图直观得多。
+    if (saved !== 'off' && state.mesh) setLive(true);
   });
 })();
 
