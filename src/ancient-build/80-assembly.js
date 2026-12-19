@@ -7,9 +7,11 @@
     if (opts && opts.detail != null) GF.setDetail(opts.detail);
     else GF.setDetail(GF.detailFor((opts && opts.ppm) || 0));
     const mb = new GF.Mesh();
-    // 屋面通用参数（剪边 / 悬鱼 / 风铎 / 山花材质）统一透传，任何屋顶都会生效
+    // 屋面通用参数（剪边 / 悬鱼 / 风铎 / 山花材质 / 朝代）统一透传，任何屋顶都会生效
+    // era 用于屋面形制分档：宋元以前收山深、山面露明、斜脊直线；明清收山浅、山花板、清式推山
     GF.roofs.setDefaults({
-      trim: r.trimMat || null, xuanYu: !!r.xuanYu, windDuo: !!r.windDuo, gableMat: r.wallMat
+      trim: r.trimMat || null, xuanYu: !!r.xuanYu, windDuo: !!r.windDuo, gableMat: r.wallMat,
+      era: r.era
     });
     // 院落进数会把院深拉长：地面尺寸跟着放大，否则院外一圈会露空
     if (r.type === 'courtyard') {

@@ -23,6 +23,21 @@
   // 剪边：屋面最靠檐口的一圈改用另一种瓦色（故宫常见做法）
   let TRIM = null;
 
+  /* 朝代口径（据梁思成《中国建筑史》）：
+   * 页 157「九脊屋顶收山颇深，山面三角部分施垂鱼」——唐及以前收山深、山面小；
+   * 页 330「其两头梁架露明，自外可见，搏风板下且饰以悬鱼、惹草等，不若清式之掩以山花版」；
+   * 页 473「九脊顶之两山，在宋代大多与稍间补间铺作取齐，至清代乃向外端移出，
+   *        大致与山墙取齐，故两山之三角部分加大……遂掩以山花板」；
+   * 页 472「清代四阿顶将垂脊向两山逐渐屈出，谓之推山，使垂脊在四十五度角上之立面
+   *        不作直线，而为曲线」。
+   * 故：唐/宋/金/元 = 早期（收山深、山面露明梁架+悬鱼、无山花板、垂脊仍是直线）；
+   *     明/清 = 官式（收山浅到近山墙、山花板、清式四阿推山成曲线）。
+   */
+  const EARLY_ERA = /^(han|tang|song|jin|yuan)$/;
+  // 推山曲度：w(v)=xe+(xr-xe)*v^TUI_Q，q<1 时垂脊向两山外屈，立面成曲线
+  const TUI_Q = 0.70;
+  const hipHalf = (xe, xr, v, o) => (o && o.tui ? xe + (xr - xe) * Math.pow(v, TUI_Q) : V.lerp(xe, xr, v));
+
   // 瓦垄起伏：每条垄在 u 方向压出断面。
   // 中档以上不再是“三角棱”，而是按半圆断面的筒瓦垄（沟—坡—顶—坡—沟），
   // 320 px/m 时垄距 0.33 m ≈ 105 px、垄高 0.024 m ≈ 8 px，圆垄在像素上才读得出“瓦”。
@@ -204,6 +219,49 @@
     }
     mb.quad(LT[0], LB[0], RB[0], RT[0], mat, tag);
     mb.quad(LT[n - 1], RT[n - 1], RB[n - 1], LB[n - 1], mat, tag);
+  }
+
+  /* 博风板（悬山/歇山/卷棚的山面收口板）。
+   * 形制：板是“躺在山面里的一块窄板”——沿山花轮廓走，向屋面内侧让出板宽
+   * 0.26 m 左右、向外让出板厚 0.05 m 左右，上端与脊头取齐。
+   * 老版借 ribbon() 的通用断面：横断面永远取“水平法线 + 竖直”，在竖直山面上
+   * 就成了一条立起来的竖鳍，上端翻卷出屋面、侧看像一张翘起的帆。
+   * W 为沿坡面的板宽，T 为出山面的板厚。
+   */
+  function bargeBoard(mb, outline, xPlane, s, mat, tag, W, T) {
+    const n = outline.length;
+    if (n < 2) return;
+    const wide = W == null ? 0.26 : W, thick = T == null ? 0.05 : T;
+    // 山面内（y-z 平面）的形心：用来判定哪一侧是“向屋面内”
+    let cy = 0, cz = 0;
+    for (const p of outline) { cy += p[1]; cz += p[2]; }
+    cy /= n; cz /= n;
+    const nx = [], nz = [];
+    /* 板宽朝“屋面之外”让：博风是挂在瓦面边线外侧的一条板，上缘与瓦面齐、
+     * 下缘压住瓦口/连檐，山花板在它内侧。朝向形心让会被凹曲轮廓挤出自交折角
+     * （上端翻卷出屋面那道“帆”）。 */
+    for (let i = 0; i < n; i++) {
+      const a = outline[Math.max(0, i - 1)], b = outline[Math.min(n - 1, i + 1)];
+      let dy = b[1] - a[1], dz = b[2] - a[2];
+      const l = Math.hypot(dy, dz) || 1;
+      dy /= l; dz /= l;
+      let uy = -dz, uz = dy;                    // 平面内法线
+      if ((a[1] - cy) * uy + (a[2] - cz) * uz > 0) { uy = -uy; uz = -uz; }   // 取背离形心一侧
+      nx.push(uy); nz.push(uz);
+    }
+    // 板整块压在山花板外侧（内皮留 2 mm，别和山花同面）
+    const xo = xPlane + s * (thick + 0.002), xi = xPlane + s * 0.002;
+    for (let i = 0; i < n - 1; i++) {
+      const a = outline[i], b = outline[i + 1];
+      const ai = [a[1] + nx[i] * wide, a[2] + nz[i] * wide];
+      const bi = [b[1] + nx[i + 1] * wide, b[2] + nz[i + 1] * wide];
+      // 板外皮（朝外）
+      mb.quad([xo, a[1], a[2]], [xo, b[1], b[2]], [xo, bi[0], bi[1]], [xo, ai[0], ai[1]], mat, tag);
+      // 板内皮（朝屋面）
+      mb.quad([xi, ai[0], ai[1]], [xi, bi[0], bi[1]], [xi, b[1], b[2]], [xi, a[1], a[2]], mat, tag);
+      // 沿轮廓的外缘（板厚那一条边，正对观察者）
+      mb.quad([xi, a[1], a[2]], [xo, a[1], a[2]], [xo, b[1], b[2]], [xi, b[1], b[2]], mat, tag);
+    }
   }
 
   function bands(width) {
@@ -396,16 +454,19 @@
   }
 
   /* ------------------------------ 垂脊 ------------------------------ */
-  function addHipRidges(mb, cx, cz, xe, ze, xr, yb, rise, o) {
+  function addHipRidges(mb, cx, cz, xe, ze, xr, yb, rise, o, zr) {
     const RD = ridgeOf(o);
     const det = GF.detailLevel();
     const up = o.upturn == null ? 0.35 : o.upturn;
+    // 斜脊的收头位置：庑殿收到 (xr, 0)（正脊两端）；歇山下檐收到收山角 (xi, zi)，
+    // 老版一律收到 z=0，垂脊会越过收山线扎进山花里，山面上多出那条“细深带”。
+    const zEnd = zr == null ? 0 : zr;
     // 斜脊线＝斜脊与瓦面的交线：y 必须带角部起翘的衰减 up*(1-t)^1.5（与 slopeZ/slopeX 同式）。
     // 老版只在檐角那一点加 up，中段脊比瓦面还低 0.12 m —— 长脊的中段整条被瓦面吞掉，
     // 庑殿只剩一条坡面折线、看不到脊，斜看就像一张折纸。
     const hipAt = (sx, sz, t) => {
-      const x = sx * V.lerp(xe, xr, t);
-      const z = sz * V.lerp(ze, 0, t);
+      const x = sx * hipHalf(xe, xr, t, o);
+      const z = sz * V.lerp(ze, zEnd, t);
       const y = yb + rise * curve(t) + up * Math.pow(1 - t, 1.5);
       return [cx + x, y, cz + z];
     };
@@ -655,21 +716,25 @@
   function hipRoof(mb, o) {
     const { cx, cz, x0, x1, z0, z1, yb, rise } = o;
     const xe = (x1 - x0) / 2, ze = (z1 - z0) / 2;
-    const xr = Math.max(0.2, xe - ze); // 45° 斜脊
+    const xr = Math.max(0.2, xe - ze); // 脊半长（45° 斜脊的假定基线，推山沿它外屈）
     const up = o.upturn == null ? 0.35 : o.upturn;
+    // 清式四阿推山：垂脊向两山逐渐屈出，45° 立面成曲线（《中国建筑史》页 472）。
+    // 宋元以前不推山，斜脊仍是直线。o.tui 由 build() 按朝代给定。
+    const tui = !!o.tui;
     // 瓦面坡长（沿 v 坡向，含斜脊水平分量）：按 0.22 m/行细分，不再固定 6 行
     // （大屋面 rise 2m+、ze 2m+，六行每行就 0.6m 级，320 档读成整块大三角）。
     const nv = GF.clamp(Math.round(Math.hypot(rise, ze * Math.SQRT2) / 0.22), 4, 40);
     const nu = bands(xe * 2);
 
     const slopeZ = (sign) => (u, v) => {
-      const x = V.lerp(-xe + 2 * xe * u, -xr + 2 * xr * u, v);
+      const w = hipHalf(xe, xr, v, { tui });
+      const x = -w + 2 * w * u;
       const z = sign * ze * (1 - v);
       const y = yb + rise * curve(v) + up * cornerLift(u) * Math.pow(1 - v, 1.5);
       return [cx + x, y, cz + z];
     };
     const slopeX = (sign) => (u, v) => {
-      const x = sign * V.lerp(xe, xr, v);
+      const x = sign * hipHalf(xe, xr, v, { tui });
       const z = V.lerp(-ze + 2 * ze * u, 0, v);
       const y = yb + rise * curve(v) + up * cornerLift(u) * Math.pow(1 - v, 1.5);
       return [cx + x, y, cz + z];
@@ -773,13 +838,13 @@
         mat: gableMat,
         tag: o.tag + '·山花'
       });
-      // 博风板：悬山沿同一条边线串成短梁，起翘处自动一起抬；硬山封山不出博风
+      // 博风板：悬山沿山面轮廓的一条板（不是竖鳍）；硬山封山不出博风
       if (!hard) {
         if (up < 0.02) {
           GF.beamBetween(mb, [x, yb, cz - ze], T, 0.12, 0.2, 'wood', o.tag + '·博风');
           GF.beamBetween(mb, [x, yb, cz + ze], T, 0.12, 0.2, 'wood', o.tag + '·博风');
         } else {
-          ribbon(mb, outline, 0, 0.12, 0.2, 'wood', o.tag + '·博风', 0);   // 整条一次成型，不再逐段各一根梁
+          bargeBoard(mb, outline, x, s, 'wood', o.tag + '·博风', 0.26, 0.05);
         }
       }
     }
@@ -882,7 +947,7 @@
       // outline 首尾就是檐角点（y=yb+up），不要再多造一套重复点（零面积三角的根源）。
       // 博风板沿整条山面轮廓走（原来两根短梁只到弧顶的半路，檐角一起翘就露空）；硬山封山不出博风
       if (!hard) {
-        ribbon(mb, outline, 0, 0.12, 0.18, 'wood', o.tag + '·博风', 0);
+        bargeBoard(mb, outline, x, s, 'wood', o.tag + '·博风', 0.24, 0.05);
         if (o.xuanYu) addXuanYu(mb, x, cz, yApex + rr - 0.05, o.tag);
       }
     }
@@ -945,20 +1010,24 @@
     const xe = (x1 - x0) / 2, ze = (z1 - z0) / 2;
     const up = o.upturn == null ? 0.35 : o.upturn;
 
-    // 下檐：四坡收进到内矩形
-    const xi = xe * 0.56, zi = ze * 0.5;
+    // 下檐：四坡收进到内矩形。收山深度按朝代：
+    // 宋元以前「收山颇深」（两山与稍间铺作取齐，山面三角部分小）；明清两山外移到
+    // 大致与山墙取齐，三角部分加大（《中国建筑史》页 157、页 473）。
+    const early = EARLY_ERA.test(o.era || '');
+    const xi = xe * (early ? 0.52 : 0.80), zi = ze * (early ? 0.46 : 0.74);
     const y1 = yb + rise * 0.46;
     // 下檐坡长（外檐角到收山线）按 0.22 m/行细分，不再固定 4 行
     const nvLow = GF.clamp(Math.round(Math.hypot(y1 - yb, Math.hypot(xe - xi, ze - zi)) / 0.22), 4, 40);
 
     const lowZ = (sign) => (u, v) => {
-      const x = V.lerp(-xe + 2 * xe * u, -xi + 2 * xi * u, v);
+      const w = hipHalf(xe, xi, v, o);        // 清式下檐同样推山（x 向外屈）
+      const x = -w + 2 * w * u;
       const z = sign * V.lerp(ze, zi, v);
       const y = yb + (y1 - yb) * curve(v) + up * cornerLift(u) * Math.pow(1 - v, 1.5);
       return [cx + x, y, cz + z];
     };
     const lowX = (sign) => (u, v) => {
-      const x = sign * V.lerp(xe, xi, v);
+      const x = sign * hipHalf(xe, xi, v, o);
       const z = V.lerp(-ze + 2 * ze * u, -zi + 2 * zi * u, v);
       const y = yb + (y1 - yb) * curve(v) + up * cornerLift(u) * Math.pow(1 - v, 1.5);
       return [cx + x, y, cz + z];
@@ -993,6 +1062,10 @@
     // 博风沿同一条边线走，与悬山/卷棚同一套收口逻辑。
     // 采样密度按上檐斜边弧长 0.22 m/段（与瓦面 bands / 围墙同密度），不再是固定 6 段。
     const edgeL = Math.hypot(zi, yb + rise - y1);
+    // 山面：明清官式「掩以山花板」；宋元以前「两头梁架露明，自外可见，搏风板下
+    // 且饰以悬鱼、惹草」（《中国建筑史》页 330、页 473）——不收山花板，
+    // 只留博风板，山面作暗部（露明梁架的阴影）读。
+    const gMat = o.gableMat || (early ? 'woodDark' : 'wood');
     for (const s of [-1, 1]) {
       const x = cx + s * xi;
       if (!o.bare) {
@@ -1005,10 +1078,10 @@
           edgeL,
           fwd: (v) => slope(1)(u, v),
           bwd: (v) => slope(-1)(u, v),
-          mat: 'wood',
+          mat: gMat,
           tag: o.tag + '·山花'
         });
-        ribbon(mb, outline, 0, 0.12, 0.18, 'wood', o.tag + '·博风', 0);
+        bargeBoard(mb, outline, x, s, 'wood', o.tag + '·博风', 0.26, 0.05);
       }
     }
 
@@ -1018,7 +1091,7 @@
     const e2 = eaveSamples((t) => [cx + (-xe + 2 * xe * t), yb + up * cornerLift(t), cz - ze], 2 * xe);
     addEaveTiles(mb, e2, o);
 
-    addHipRidges(mb, cx, cz, xe, ze, xi, yb, y1 - yb, o);
+    addHipRidges(mb, cx, cz, xe, ze, xi, yb, y1 - yb, o, zi);
     if (o.xuanYu) {
       for (const s of [-1, 1]) addXuanYu(mb, cx + s * xi, cz, yb + rise, o.tag);
     }
@@ -1438,7 +1511,7 @@
         mat: o.gableMat || 'wood',
         tag: tag + '·山花'
       });
-      ribbon(mb, outline, 0, 0.12, 0.2, 'woodDark', tag + '·博风', 0);
+      bargeBoard(mb, outline, ex, s, 'woodDark', tag + '·博风', 0.24, 0.05);
       addXuanYu(mb, ex, 0, yE0 + rise * 0.86, tag);
     }
     TRIM = null;
@@ -1453,6 +1526,8 @@
     build(mb, o) {
       const oo = withDefaults(o);
       const type = oo.type || 'hip';
+      // 清式四阿推山（垂脊立面成曲线）；宋元以前斜脊仍是直线
+      oo.tui = /^qing$/.test(oo.era || '');
       TRIM = oo.trim || null;
       // LOD plain：后进 / 跨院 / 廊顶省瓦垄起伏（纯增量开关，默认关闭）
       // 注：不再对 bands 减半——0.22m 分段本就满足边长标准，减半会造出 >0.55m 大三角
